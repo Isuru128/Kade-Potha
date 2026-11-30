@@ -3,6 +3,7 @@ import { Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useAuth } from '../../context/AuthContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { useGoogleDriveBackup } from '../../hooks/useGoogleDriveBackup';
 import AppButton from './AppButton';
 import StatusBanner from './StatusBanner';
@@ -10,6 +11,7 @@ import { COLORS } from '../../theme/colors';
 
 const GoogleDriveBackupModal = ({ visible, onClose }) => {
   const { user, dismissDriveBackupPrompt } = useAuth();
+  const { t } = useLanguage();
   const [error, setError] = useState('');
 
   const handleSuccess = useCallback(() => {
@@ -57,16 +59,16 @@ const GoogleDriveBackupModal = ({ visible, onClose }) => {
             </View>
             <View style={styles.storagePill}>
               <Ionicons name="sparkles" size={13} color={COLORS.accent} />
-              <Text style={styles.storagePillText}>FREE 15 GB GOOGLE DRIVE</Text>
+              <Text style={styles.storagePillText}>{t('driveModal.pill')}</Text>
             </View>
           </View>
 
-          <Text style={styles.title}>Back up your shop data to Google Drive?</Text>
+          <Text style={styles.title}>{t('driveModal.title')}</Text>
 
           <Text style={styles.description}>
-            Allow Kade Potha to use your Google account&apos;s free 15 GB Google Drive to
-            safely store your inventory, bills, and sales backups in a private{' '}
-            <Text style={styles.bold}>Kade Potha Backups</Text> folder.
+            {t('driveModal.descriptionPrefix')}
+            <Text style={styles.bold}>{t('driveModal.folderName')}</Text>
+            {t('driveModal.descriptionSuffix')}
           </Text>
 
           {user?.email ? (
@@ -81,28 +83,22 @@ const GoogleDriveBackupModal = ({ visible, onClose }) => {
           <View style={styles.featureList}>
             <View style={styles.featureRow}>
               <Ionicons name="checkmark-circle" size={17} color={COLORS.success} />
-              <Text style={styles.featureText}>
-                Uses your own free 15 GB Google Drive storage
-              </Text>
+              <Text style={styles.featureText}>{t('driveModal.bullet1')}</Text>
             </View>
             <View style={styles.featureRow}>
               <Ionicons name="checkmark-circle" size={17} color={COLORS.success} />
-              <Text style={styles.featureText}>
-                Access limited strictly to Kade Potha backup files only
-              </Text>
+              <Text style={styles.featureText}>{t('driveModal.bullet2')}</Text>
             </View>
             <View style={styles.featureRow}>
               <Ionicons name="checkmark-circle" size={17} color={COLORS.success} />
-              <Text style={styles.featureText}>
-                You can back up or disconnect anytime in Profile
-              </Text>
+              <Text style={styles.featureText}>{t('driveModal.bullet3')}</Text>
             </View>
           </View>
 
           <StatusBanner type="error" message={error} />
 
           <AppButton
-            title="Allow Google Drive Backup"
+            title={t('driveModal.allowBtn')}
             onPress={() => {
               setError('');
               requestDrivePermission();
@@ -114,7 +110,7 @@ const GoogleDriveBackupModal = ({ visible, onClose }) => {
           />
 
           <AppButton
-            title="Not Now"
+            title={t('driveModal.notNowBtn')}
             onPress={handleSkip}
             variant="outline"
             disabled={loading}
@@ -141,7 +137,7 @@ const styles = StyleSheet.create({
     padding: 22,
     borderWidth: 1,
     borderColor: COLORS.border,
-    shadowColor: '#0F172A',
+    shadowColor: COLORS.primaryDark,
     shadowOffset: { width: 0, height: 12 },
     shadowOpacity: 0.2,
     shadowRadius: 24,
@@ -185,7 +181,7 @@ const styles = StyleSheet.create({
   storagePillText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#92400E',
+    color: COLORS.accentDark,
     letterSpacing: 0.4,
   },
   title: {
