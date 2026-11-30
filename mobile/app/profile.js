@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -13,8 +13,11 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useAuth } from '../src/context/AuthContext';
+import { useLanguage } from '../src/context/LanguageContext';
+import { LANGUAGES } from '../src/i18n/translations';
 import { useGoogleDriveBackup } from '../src/hooks/useGoogleDriveBackup';
 import ScreenHeader from '../src/components/common/ScreenHeader';
+import BottomNav from '../src/components/common/BottomNav';
 import AppInput from '../src/components/common/AppInput';
 import AppButton from '../src/components/common/AppButton';
 import StatusBanner from '../src/components/common/StatusBanner';
@@ -25,6 +28,14 @@ const PHONE_REGEX = /^0\d{9}$/;
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const { language, t } = useLanguage();
+  const scrollRef = useRef(null);
+
+  const scrollToPassword = useCallback(() => {
+    setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 150);
+  }, []);
   const {
     user,
     refreshProfile,
@@ -54,12 +65,14 @@ export default function ProfileScreen() {
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveFeedback, setDriveFeedback] = useState({ type: '', message: '' });
 
+  const currentLang = LANGUAGES.find((l) => l.code === language) || LANGUAGES[2];
+
   const handleDriveConnected = useCallback(() => {
     setDriveFeedback({
       type: 'success',
-      message: 'Google Drive backup connected (Kade Potha Backups folder ready).',
+      message: t('profile.driveConnectedMsg'),
     });
-  }, []);
+  }, [t]);
 
   const handleDriveError = useCallback((msg) => {
     setDriveFeedback({ type: 'error', message: msg });
@@ -81,12 +94,12 @@ export default function ProfileScreen() {
       const res = await backupToGoogleDrive();
       setDriveFeedback({
         type: 'success',
-        message: `Backup saved to Google Drive (${res.fileName}).`,
+        message: t('profile.driveBackupSuccess', { fileName: res.fileName }),
       });
     } catch (err) {
       setDriveFeedback({
         type: 'error',
-        message: err.message || 'Backup failed.',
+        message: err.message || t('profile.driveBackupFailed'),
       });
     } finally {
       setDriveBusy(false);
@@ -100,12 +113,12 @@ export default function ProfileScreen() {
       await disconnectGoogleDrive();
       setDriveFeedback({
         type: 'info',
-        message: 'Google Drive backup disconnected.',
+        message: t('profile.driveDisconnectedMsg'),
       });
     } catch (err) {
       setDriveFeedback({
         type: 'error',
-        message: err.message || 'Could not disconnect Google Drive.',
+        message: err.message || t('profile.driveDisconnectFailed'),
       });
     } finally {
       setDriveBusy(false);
@@ -115,7 +128,7 @@ export default function ProfileScreen() {
   const driveConnected = Boolean(user?.googleDrive?.connected);
   const lastBackupText = user?.googleDrive?.lastBackupAt
     ? new Date(user.googleDrive.lastBackupAt).toLocaleString()
-    : 'Never backed up yet';
+    : t('profile.neverBackedUp');
 
   useEffect(() => {
     setName(user?.name || '');
@@ -144,27 +157,27 @@ export default function ProfileScreen() {
     const trimmedPhone = phone.trim();
 
     if (!trimmedName) {
-      setProfileFeedback({ type: 'error', message: 'Owner name is required.' });
+      setProfileFeedback({ type: 'error', message: t('register.errNameRequired') });
       return;
     }
 
     if (!trimmedEmail && !trimmedPhone) {
       setProfileFeedback({
         type: 'error',
-        message: 'Account must have at least an email or a 10-digit phone number.',
+        message: t('profile.errContactRequired'),
       });
       return;
     }
 
     if (trimmedEmail && !EMAIL_REGEX.test(trimmedEmail)) {
-      setProfileFeedback({ type: 'error', message: 'Please enter a valid email address.' });
+      setProfileFeedback({ type: 'error', message: t('register.errInvalidEmail') });
       return;
     }
 
     if (trimmedPhone && !PHONE_REGEX.test(trimmedPhone)) {
       setProfileFeedback({
         type: 'error',
-        message: 'Phone number must be 10 digits starting with 0 (e.g. 0771234567).',
+        message: t('register.errInvalidPhone'),
       });
       return;
     }
@@ -178,11 +191,11 @@ export default function ProfileScreen() {
         shopName: shopName.trim(),
         shopAddress: shopAddress.trim(),
       });
-      setProfileFeedback({ type: 'success', message: 'Profile updated successfully.' });
+      setProfileFeedback({ type: 'success', message: t('profile.profileUpdated') });
     } catch (err) {
       setProfileFeedback({
         type: 'error',
-        message: err.message || 'Failed to update profile.',
+        message: err.message || t('profile.profileFailed'),
       });
     } finally {
       setProfileSaving(false);
@@ -193,20 +206,26 @@ export default function ProfileScreen() {
     setPasswordFeedback({ type: '', message: '' });
 
     if (!isGoogleOnly && !currentPassword) {
-      setPasswordFeedback({ type: 'error', message: 'Current password is required.' });
+      setPasswordFeedback({
+        type: 'error',
+        message: t('profile.errCurrentPasswordRequired'),
+      });
       return;
     }
 
     if (newPassword.length < 6) {
       setPasswordFeedback({
         type: 'error',
-        message: 'New password must be at least 6 characters.',
+        message: t('profile.errNewPasswordLength'),
       });
       return;
     }
 
     if (newPassword !== confirmNewPassword) {
-      setPasswordFeedback({ type: 'error', message: 'New passwords do not match.' });
+      setPasswordFeedback({
+        type: 'error',
+        message: t('profile.errPasswordMismatch'),
+      });
       return;
     }
 
@@ -222,13 +241,13 @@ export default function ProfileScreen() {
       setPasswordFeedback({
         type: 'success',
         message: isGoogleOnly
-          ? 'Password set! You can now sign in with email/phone or Google.'
-          : 'Password updated successfully.',
+          ? t('profile.passwordSetSuccess')
+          : t('profile.passwordUpdatedSuccess'),
       });
     } catch (err) {
       setPasswordFeedback({
         type: 'error',
-        message: err.message || 'Failed to update password.',
+        message: err.message || t('profile.passwordFailed'),
       });
     } finally {
       setPasswordSaving(false);
@@ -237,26 +256,28 @@ export default function ProfileScreen() {
 
   const providerLabel =
     user?.authProvider === 'both'
-      ? 'Google & Password'
+      ? t('profile.providerBoth')
       : user?.authProvider === 'google'
-      ? 'Google Sign-In'
-      : 'Email / Phone';
+      ? t('profile.providerGoogle')
+      : t('profile.providerLocal');
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScreenHeader
-        title="Shop & Owner Profile"
-        subtitle="Manage receipt info & account security"
-        onBack={() => router.back()}
+        title={t('profile.headerTitle')}
+        subtitle={t('profile.headerSubtitle')}
+        onBack={user?.role === 'admin' ? () => router.back() : undefined}
       />
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
       >
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />
           }
@@ -283,10 +304,26 @@ export default function ProfileScreen() {
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Shop & Owner Information</Text>
-            <Text style={styles.cardSubtitle}>
-              Your shop name and address appear on printed customer bills.
-            </Text>
+            <View style={styles.cardHeaderRow}>
+              <Text style={styles.cardTitle}>{t('profile.languageTitle')}</Text>
+              <View style={[styles.pill, styles.rolePill]}>
+                <Text style={[styles.pillText, styles.rolePillText]}>
+                  {currentLang.nativeName}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.cardSubtitle}>{t('profile.languageSubtitle')}</Text>
+            <AppButton
+              title={t('profile.changeLanguageBtn')}
+              onPress={() => router.push('/language?mode=change')}
+              variant="outline"
+              icon="language-outline"
+            />
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>{t('profile.shopInfoTitle')}</Text>
+            <Text style={styles.cardSubtitle}>{t('profile.shopInfoSubtitle')}</Text>
 
             <StatusBanner
               type={profileFeedback.type}
@@ -294,54 +331,54 @@ export default function ProfileScreen() {
             />
 
             <AppInput
-              label="Owner Name *"
+              label={t('profile.ownerNameLabel')}
               value={name}
               onChangeText={setName}
-              placeholder="Your full name"
+              placeholder={t('profile.ownerNamePlaceholder')}
               icon="person-outline"
               autoCapitalize="words"
             />
 
             <AppInput
-              label="Email Address"
+              label={t('profile.emailLabel')}
               value={email}
               onChangeText={setEmail}
-              placeholder="owner@shop.lk"
+              placeholder={t('register.emailPlaceholder')}
               icon="mail-outline"
               keyboardType="email-address"
             />
 
             <AppInput
-              label="Phone Number"
+              label={t('profile.phoneLabel')}
               value={phone}
               onChangeText={setPhone}
-              placeholder="0771234567"
+              placeholder={t('register.phonePlaceholder')}
               icon="call-outline"
               keyboardType="phone-pad"
               maxLength={10}
             />
 
             <AppInput
-              label="Shop Name"
+              label={t('profile.shopNameLabel')}
               value={shopName}
               onChangeText={setShopName}
-              placeholder="e.g. Perera Super Stores"
+              placeholder={t('profile.shopNamePlaceholder')}
               icon="storefront-outline"
               autoCapitalize="words"
             />
 
             <AppInput
-              label="Shop Address"
+              label={t('profile.shopAddressLabel')}
               value={shopAddress}
               onChangeText={setShopAddress}
-              placeholder="No. 42, Main Street, Kandy"
+              placeholder={t('profile.shopAddressPlaceholder')}
               icon="location-outline"
               autoCapitalize="sentences"
               multiline
             />
 
             <AppButton
-              title="Save Changes"
+              title={t('profile.saveChangesBtn')}
               onPress={handleSaveProfile}
               loading={profileSaving}
               icon="save-outline"
@@ -349,8 +386,8 @@ export default function ProfileScreen() {
           </View>
 
           <View style={styles.card}>
-            <View style={styles.driveHeaderRow}>
-              <Text style={styles.cardTitle}>Google Drive Backup (15 GB Free)</Text>
+            <View style={styles.cardHeaderRow}>
+              <Text style={styles.cardTitle}>{t('profile.driveTitle')}</Text>
               <View
                 style={[
                   styles.driveStatusPill,
@@ -363,14 +400,17 @@ export default function ProfileScreen() {
                     driveConnected ? styles.driveConnectedText : styles.driveDisconnectedText,
                   ]}
                 >
-                  {driveConnected ? 'Connected' : 'Not Connected'}
+                  {driveConnected ? t('common.connected') : t('common.notConnected')}
                 </Text>
               </View>
             </View>
             <Text style={styles.cardSubtitle}>
               {driveConnected
-                ? `Connected to ${user?.googleDrive?.email || user?.email} · Last backup: ${lastBackupText}`
-                : 'Connect your Google account to back up shop data to your free 15 GB Google Drive.'}
+                ? t('profile.driveConnectedSub', {
+                    email: user?.googleDrive?.email || user?.email,
+                    lastBackup: lastBackupText,
+                  })
+                : t('profile.driveDisconnectedSub')}
             </Text>
 
             <StatusBanner
@@ -381,14 +421,14 @@ export default function ProfileScreen() {
             {driveConnected ? (
               <View style={styles.driveButtonRow}>
                 <AppButton
-                  title="Back Up Now"
+                  title={t('profile.backupNowBtn')}
                   onPress={handleBackupNow}
                   loading={driveBusy}
                   icon="cloud-upload-outline"
                   style={styles.driveHalfButton}
                 />
                 <AppButton
-                  title="Disconnect"
+                  title={t('profile.disconnectBtn')}
                   onPress={handleDisconnectDrive}
                   variant="outline"
                   disabled={driveBusy}
@@ -398,7 +438,7 @@ export default function ProfileScreen() {
               </View>
             ) : (
               <AppButton
-                title="Connect Google Drive Backup"
+                title={t('profile.connectDriveBtn')}
                 onPress={() => {
                   setDriveFeedback({ type: '', message: '' });
                   requestDrivePermission();
@@ -413,12 +453,10 @@ export default function ProfileScreen() {
 
           <View style={styles.card}>
             <Text style={styles.cardTitle}>
-              {isGoogleOnly ? 'Set a Password' : 'Change Password'}
+              {isGoogleOnly ? t('profile.setPasswordTitle') : t('profile.changePasswordTitle')}
             </Text>
             <Text style={styles.cardSubtitle}>
-              {isGoogleOnly
-                ? 'Your account was created with Google. Set a password if you also want to sign in with email or phone.'
-                : 'Keep your shop account secure with a strong password.'}
+              {isGoogleOnly ? t('profile.setPasswordSub') : t('profile.changePasswordSub')}
             </Text>
 
             <StatusBanner
@@ -428,35 +466,38 @@ export default function ProfileScreen() {
 
             {!isGoogleOnly ? (
               <AppInput
-                label="Current Password"
+                label={t('profile.currentPasswordLabel')}
                 value={currentPassword}
                 onChangeText={setCurrentPassword}
-                placeholder="Enter current password"
+                placeholder={t('profile.currentPasswordPlaceholder')}
                 icon="lock-closed-outline"
                 secureTextEntry
+                onFocus={scrollToPassword}
               />
             ) : null}
 
             <AppInput
-              label="New Password"
+              label={t('profile.newPasswordLabel')}
               value={newPassword}
               onChangeText={setNewPassword}
-              placeholder="Minimum 6 characters"
+              placeholder={t('profile.newPasswordPlaceholder')}
               icon="key-outline"
               secureTextEntry
+              onFocus={scrollToPassword}
             />
 
             <AppInput
-              label="Confirm New Password"
+              label={t('profile.confirmNewPasswordLabel')}
               value={confirmNewPassword}
               onChangeText={setConfirmNewPassword}
-              placeholder="Re-enter new password"
+              placeholder={t('profile.confirmNewPasswordPlaceholder')}
               icon="shield-checkmark-outline"
               secureTextEntry
+              onFocus={scrollToPassword}
             />
 
             <AppButton
-              title={isGoogleOnly ? 'Set Password' : 'Update Password'}
+              title={isGoogleOnly ? t('profile.setPasswordBtn') : t('profile.updatePasswordBtn')}
               onPress={handleChangePassword}
               variant="secondary"
               loading={passwordSaving}
@@ -465,7 +506,7 @@ export default function ProfileScreen() {
           </View>
 
           <AppButton
-            title="Sign Out"
+            title={t('profile.signOutBtn')}
             onPress={logout}
             variant="danger"
             icon="log-out-outline"
@@ -473,6 +514,8 @@ export default function ProfileScreen() {
           />
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {user?.role !== 'admin' ? <BottomNav activeTab="profile" /> : null}
     </SafeAreaView>
   );
 }
@@ -551,10 +594,17 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     marginBottom: 16,
   },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   cardTitle: {
     fontSize: 16,
     fontWeight: '700',
     color: COLORS.text,
+    flexShrink: 1,
   },
   cardSubtitle: {
     fontSize: 13,
@@ -565,12 +615,6 @@ const styles = StyleSheet.create({
   },
   logoutButton: {
     marginTop: 4,
-  },
-  driveHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
   },
   driveStatusPill: {
     paddingHorizontal: 9,
@@ -588,7 +632,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   driveConnectedText: {
-    color: COLORS.success,
+    color: COLORS.accentDark,
   },
   driveDisconnectedText: {
     color: COLORS.textSecondary,
