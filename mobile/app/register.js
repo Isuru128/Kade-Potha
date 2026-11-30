@@ -30,8 +30,6 @@ export default function RegisterScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [shopName, setShopName] = useState('');
-  const [shopAddress, setShopAddress] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
@@ -93,8 +91,6 @@ export default function RegisterScreen() {
         ...(trimmedEmail && { email: trimmedEmail }),
         ...(trimmedPhone && { phone: trimmedPhone }),
         password,
-        shopName: shopName.trim(),
-        shopAddress: shopAddress.trim(),
       });
     } catch (err) {
       setError(err.message || 'Registration failed.');
@@ -122,22 +118,6 @@ export default function RegisterScreen() {
         >
           <View style={styles.card}>
             <StatusBanner type="error" message={error} />
-
-            <GoogleSignInButton
-              title="Sign up with Google"
-              onPress={() => {
-                setError('');
-                signInWithGoogle();
-              }}
-              loading={googleLoading}
-              disabled={submitting || googleDisabled}
-            />
-
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>OR REGISTER WITH DETAILS</Text>
-              <View style={styles.dividerLine} />
-            </View>
 
             <Text style={styles.sectionLabel}>Owner Details</Text>
 
@@ -171,27 +151,6 @@ export default function RegisterScreen() {
               helperText="10-digit Sri Lankan number (optional if email provided)"
             />
 
-            <Text style={styles.sectionLabel}>Shop Details (Optional)</Text>
-
-            <AppInput
-              label="Shop Name"
-              value={shopName}
-              onChangeText={setShopName}
-              placeholder="e.g. Perera Super Stores"
-              icon="storefront-outline"
-              autoCapitalize="words"
-            />
-
-            <AppInput
-              label="Shop Address"
-              value={shopAddress}
-              onChangeText={setShopAddress}
-              placeholder="No. 42, Main Street, Kandy"
-              icon="location-outline"
-              autoCapitalize="sentences"
-              multiline
-            />
-
             <Text style={styles.sectionLabel}>Security</Text>
 
             <AppInput
@@ -219,6 +178,22 @@ export default function RegisterScreen() {
               disabled={googleLoading}
               icon="checkmark-circle-outline"
               style={styles.submitButton}
+            />
+
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>OR</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            <GoogleSignInButton
+              title="Sign up with Google"
+              onPress={() => {
+                setError('');
+                signInWithGoogle();
+              }}
+              loading={googleLoading}
+              disabled={submitting || googleDisabled}
             />
           </View>
 
