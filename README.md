@@ -137,7 +137,7 @@ The API will run at `http://localhost:5000` (health check: `GET /api/v1/health`)
 | --- | --- | --- | --- |
 | `GET` | `/` | Public | Basic API status & MongoDB connection state |
 | `GET` | `/api/v1/health` | Public | Health check (`status`, `app`, `dbConnected`) |
-| `POST` | `/api/v1/auth/register` | Public | Register a shop owner (`name`, `email` or 10-digit `phone`, `password`, optional `shopName`, `shopAddress`) |
+| `POST` | `/api/v1/auth/register` | Public | Register a shop owner (`name`, `email` or 10-digit `phone`, `password`) |
 | `POST` | `/api/v1/auth/login` | Public | Login using email or 10-digit phone number + password (returns JWT) |
 | `POST` | `/api/v1/auth/google` | Public | Sign in or register using a verified Google `idToken` / `accessToken` |
 | `POST` | `/api/v1/auth/google/drive/connect` | Bearer JWT | Grant & verify Google Drive backup permission on the user's existing email |
