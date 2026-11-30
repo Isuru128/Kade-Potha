@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -13,7 +14,8 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useAuth } from '../src/context/AuthContext';
-import { healthApi } from '../src/services/api';
+import { useLanguage } from '../src/context/LanguageContext';
+import { LANGUAGES } from '../src/i18n/translations';
 import { useGoogleSignIn } from '../src/hooks/useGoogleSignIn';
 import AppInput from '../src/components/common/AppInput';
 import AppButton from '../src/components/common/AppButton';
@@ -24,25 +26,21 @@ import { COLORS } from '../src/theme/colors';
 export default function LoginScreen() {
   const router = useRouter();
   const { login } = useAuth();
+  const { language, t } = useLanguage();
+  const scrollRef = useRef(null);
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [serverStatus, setServerStatus] = useState('checking');
 
-  const checkServer = useCallback(async () => {
-    try {
-      const res = await healthApi.check();
-      setServerStatus(res.data?.dbConnected ? 'online' : 'degraded');
-    } catch {
-      setServerStatus('offline');
-    }
+  const scrollToPassword = useCallback(() => {
+    setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 150);
   }, []);
 
-  useEffect(() => {
-    checkServer();
-  }, [checkServer]);
+  const currentLang = LANGUAGES.find((l) => l.code === language) || LANGUAGES[2];
 
   const handleGoogleError = useCallback((msg) => {
     setError(msg);
@@ -61,11 +59,11 @@ export default function LoginScreen() {
     const trimmedIdentifier = identifier.trim();
 
     if (!trimmedIdentifier) {
-      setError('Please enter your email or 10-digit phone number.');
+      setError(t('login.errIdentifierRequired'));
       return;
     }
     if (!password) {
-      setError('Please enter your password.');
+      setError(t('login.errPasswordRequired'));
       return;
     }
 
@@ -73,7 +71,7 @@ export default function LoginScreen() {
       setSubmitting(true);
       await login({ identifier: trimmedIdentifier, password });
     } catch (err) {
-      setError(err.message || 'Sign in failed.');
+      setError(err.message || t('login.errSignInFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -82,56 +80,71 @@ export default function LoginScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.flex}
       >
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
           showsVerticalScrollIndicator={false}
         >
+          <View style={styles.topBar}>
+            <TouchableOpacity
+              style={styles.langChip}
+              onPress={() => router.push('/language?mode=change')}
+              activeOpacity={0.75}
+            >
+              <Ionicons name="language-outline" size={16} color={COLORS.primary} />
+              <Text style={styles.langChipText}>{currentLang.nativeName}</Text>
+              <Ionicons name="chevron-down" size={14} color={COLORS.primary} />
+            </TouchableOpacity>
+          </View>
+
           <View style={styles.brandSection}>
             <View style={styles.logoBadge}>
-              <Ionicons name="storefront" size={32} color={COLORS.white} />
+              <Image
+                source={require('../assets/icon.png')}
+                style={styles.logoImage}
+                resizeMode="cover"
+              />
             </View>
-            <Text style={styles.appTitle}>Kade Potha</Text>
-            <Text style={styles.appSubtitle}>
-              Smart POS, inventory & billing for your shop
-            </Text>
+            <Text style={styles.appTitle}>{t('common.appName')}</Text>
+            <Text style={styles.appSubtitle}>{t('common.appSubtitle')}</Text>
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Welcome back</Text>
-            <Text style={styles.cardSubtitle}>
-              Sign in with your email, Sri Lankan phone number, or Google account
-            </Text>
+            <Text style={styles.cardTitle}>{t('login.welcomeTitle')}</Text>
+            <Text style={styles.cardSubtitle}>{t('login.welcomeSubtitle')}</Text>
 
             <StatusBanner type="error" message={error} />
 
             <AppInput
-              label="Email or Phone Number"
+              label={t('login.identifierLabel')}
               value={identifier}
               onChangeText={setIdentifier}
-              placeholder="owner@shop.lk or 0771234567"
+              placeholder={t('login.identifierPlaceholder')}
               icon="person-outline"
               keyboardType="email-address"
               autoComplete="username"
             />
 
             <AppInput
-              label="Password"
+              label={t('login.passwordLabel')}
               value={password}
               onChangeText={setPassword}
-              placeholder="Enter your password"
+              placeholder={t('login.passwordPlaceholder')}
               icon="lock-closed-outline"
               secureTextEntry
               autoComplete="password"
               returnKeyType="done"
+              onFocus={scrollToPassword}
               onSubmitEditing={handleLogin}
             />
 
             <AppButton
-              title="Sign In"
+              title={t('login.signInBtn')}
               onPress={handleLogin}
               loading={submitting}
               disabled={googleLoading}
@@ -141,12 +154,12 @@ export default function LoginScreen() {
 
             <View style={styles.dividerRow}>
               <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>OR</Text>
+              <Text style={styles.dividerText}>{t('common.or')}</Text>
               <View style={styles.dividerLine} />
             </View>
 
             <GoogleSignInButton
-              title="Continue with Google"
+              title={t('login.googleBtn')}
               onPress={() => {
                 setError('');
                 signInWithGoogle();
@@ -157,32 +170,11 @@ export default function LoginScreen() {
           </View>
 
           <View style={styles.footerRow}>
-            <Text style={styles.footerText}>New shop owner? </Text>
+            <Text style={styles.footerText}>{t('login.newOwnerPrompt')}</Text>
             <TouchableOpacity onPress={() => router.push('/register')}>
-              <Text style={styles.footerLink}>Create an account</Text>
+              <Text style={styles.footerLink}>{t('login.createAccountLink')}</Text>
             </TouchableOpacity>
           </View>
-
-          <TouchableOpacity
-            style={styles.statusPill}
-            onPress={checkServer}
-            activeOpacity={0.7}
-          >
-            <View
-              style={[
-                styles.statusDot,
-                serverStatus === 'online' && { backgroundColor: COLORS.success },
-                serverStatus === 'degraded' && { backgroundColor: COLORS.warning },
-                serverStatus === 'offline' && { backgroundColor: COLORS.error },
-              ]}
-            />
-            <Text style={styles.statusLabel}>
-              {serverStatus === 'checking' && 'Checking server...'}
-              {serverStatus === 'online' && 'API & MongoDB connected'}
-              {serverStatus === 'degraded' && 'API online · Database disconnected'}
-              {serverStatus === 'offline' && 'Server unreachable · Tap to retry'}
-            </Text>
-          </TouchableOpacity>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -201,7 +193,29 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 22,
-    paddingVertical: 28,
+    paddingTop: 20,
+    paddingBottom: 44,
+  },
+  topBar: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: 12,
+  },
+  langChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: COLORS.primaryLight,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  langChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primary,
   },
   brandSection: {
     alignItems: 'center',
@@ -212,14 +226,21 @@ const styles = StyleSheet.create({
     height: 68,
     borderRadius: 20,
     backgroundColor: COLORS.primary,
+    borderWidth: 2,
+    borderColor: COLORS.primaryLight,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 12,
     shadowColor: COLORS.primaryDark,
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.2,
-    shadowRadius: 10,
-    elevation: 4,
+    shadowOpacity: 0.24,
+    shadowRadius: 12,
+    elevation: 5,
+  },
+  logoImage: {
+    width: '100%',
+    height: '100%',
   },
   appTitle: {
     fontSize: 26,
@@ -239,10 +260,10 @@ const styles = StyleSheet.create({
     padding: 20,
     borderWidth: 1,
     borderColor: COLORS.border,
-    shadowColor: '#0F172A',
+    shadowColor: COLORS.primaryDark,
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
+    shadowOpacity: 0.06,
+    shadowRadius: 14,
     elevation: 2,
   },
   cardTitle: {
@@ -290,27 +311,5 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: COLORS.primary,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'center',
-    marginTop: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: COLORS.textMuted,
-    marginRight: 8,
-  },
-  statusLabel: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    fontWeight: '500',
   },
 });

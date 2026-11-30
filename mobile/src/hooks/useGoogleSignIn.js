@@ -9,7 +9,7 @@ const WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || ''
 const ANDROID_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() || '';
 const IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || '';
 
-export const isGoogleAuthConfigured = Boolean(
+const isGoogleAuthConfigured = Boolean(
   WEB_CLIENT_ID || ANDROID_CLIENT_ID || IOS_CLIENT_ID
 );
 
