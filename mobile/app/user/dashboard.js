@@ -261,16 +261,16 @@ export default function UserDashboardScreen() {
                 healthError
                   ? { backgroundColor: '#FCA5A5' }
                   : health?.dbConnected
-                  ? { backgroundColor: '#86EFAC' }
-                  : { backgroundColor: '#FDE68A' },
+                    ? { backgroundColor: '#86EFAC' }
+                    : { backgroundColor: '#FDE68A' },
               ]}
             />
             <Text style={styles.healthText}>
               {healthError
                 ? t('dashboard.backendOffline')
                 : health?.dbConnected
-                ? t('dashboard.backendConnected')
-                : t('dashboard.checkingServer')}
+                  ? t('dashboard.backendConnected')
+                  : t('dashboard.checkingServer')}
             </Text>
           </View>
         </View>
@@ -809,8 +809,9 @@ const styles = StyleSheet.create({
   scannerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
     flex: 1,
+    marginRight: 8,
   },
   scannerIconWrap: {
     width: 30,
@@ -868,10 +869,10 @@ const styles = StyleSheet.create({
   },
   cameraBox: {
     width: '100%',
-    height: 200,
+    height: 210,
     borderRadius: 14,
     overflow: 'hidden',
-    backgroundColor: '#000000',
+    backgroundColor: COLORS.primarySoft,
     borderWidth: 1.5,
     borderColor: COLORS.primaryLight,
     marginBottom: 10,
@@ -884,9 +885,11 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   cameraView: {
-    flex: 1,
-    width: '100%',
-    height: '100%',
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
   cameraFallback: {
     flex: 1,
@@ -924,13 +927,18 @@ const styles = StyleSheet.create({
     color: COLORS.white,
   },
   scanOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   reticle: {
-    width: '72%',
-    height: 108,
+    width: '68%',
+    height: 112,
     position: 'relative',
     justifyContent: 'center',
   },
@@ -975,7 +983,12 @@ const styles = StyleSheet.create({
     opacity: 0.9,
   },
   pausedOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 10,
     backgroundColor: 'rgba(11, 30, 69, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
