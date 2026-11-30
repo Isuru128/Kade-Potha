@@ -1,6 +1,53 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
+const googleDriveSchema = new mongoose.Schema(
+  {
+    connected: {
+      type: Boolean,
+      default: false,
+    },
+    email: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: '',
+    },
+    folderId: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    accessToken: {
+      type: String,
+      select: false,
+      default: '',
+    },
+    refreshToken: {
+      type: String,
+      select: false,
+      default: '',
+    },
+    tokenExpiry: {
+      type: Date,
+      default: null,
+    },
+    connectedAt: {
+      type: Date,
+      default: null,
+    },
+    lastBackupAt: {
+      type: Date,
+      default: null,
+    },
+    promptDismissed: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  { _id: false }
+);
+
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -64,6 +111,10 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    googleDrive: {
+      type: googleDriveSchema,
+      default: () => ({}),
+    },
   },
   {
     timestamps: true,
@@ -71,6 +122,10 @@ const userSchema = new mongoose.Schema(
       transform(_doc, ret) {
         delete ret.password;
         delete ret.__v;
+        if (ret.googleDrive) {
+          delete ret.googleDrive.accessToken;
+          delete ret.googleDrive.refreshToken;
+        }
         return ret;
       },
     },
