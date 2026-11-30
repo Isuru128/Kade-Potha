@@ -127,4 +127,27 @@ export const authApi = {
   },
 };
 
+export const googleDriveApi = {
+  connect: async (payload) => {
+    const { data } = await api.post('/auth/google/drive/connect', payload);
+    return data;
+  },
+  getStatus: async () => {
+    const { data } = await api.get('/auth/google/drive/status');
+    return data;
+  },
+  backup: async (payload = {}) => {
+    const { data } = await api.post('/auth/google/drive/backup', payload);
+    return data;
+  },
+  disconnect: async () => {
+    const { data } = await api.delete('/auth/google/drive/disconnect');
+    return data;
+  },
+  dismissPrompt: async () => {
+    const { data } = await api.post('/auth/google/drive/dismiss');
+    return data;
+  },
+};
+
 export default api;

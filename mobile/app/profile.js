@@ -13,6 +13,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useAuth } from '../src/context/AuthContext';
+import { useGoogleDriveBackup } from '../src/hooks/useGoogleDriveBackup';
 import ScreenHeader from '../src/components/common/ScreenHeader';
 import AppInput from '../src/components/common/AppInput';
 import AppButton from '../src/components/common/AppButton';
@@ -24,7 +25,15 @@ const PHONE_REGEX = /^0\d{9}$/;
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { user, refreshProfile, updateProfile, changePassword, logout } = useAuth();
+  const {
+    user,
+    refreshProfile,
+    updateProfile,
+    changePassword,
+    backupToGoogleDrive,
+    disconnectGoogleDrive,
+    logout,
+  } = useAuth();
 
   const [name, setName] = useState(user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
@@ -42,6 +51,71 @@ export default function ProfileScreen() {
   const [passwordFeedback, setPasswordFeedback] = useState({ type: '', message: '' });
 
   const [refreshing, setRefreshing] = useState(false);
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveFeedback, setDriveFeedback] = useState({ type: '', message: '' });
+
+  const handleDriveConnected = useCallback(() => {
+    setDriveFeedback({
+      type: 'success',
+      message: 'Google Drive backup connected (Kade Potha Backups folder ready).',
+    });
+  }, []);
+
+  const handleDriveError = useCallback((msg) => {
+    setDriveFeedback({ type: 'error', message: msg });
+  }, []);
+
+  const {
+    requestDrivePermission,
+    loading: driveConnecting,
+    disabled: driveConnectDisabled,
+  } = useGoogleDriveBackup({
+    onSuccess: handleDriveConnected,
+    onError: handleDriveError,
+  });
+
+  const handleBackupNow = async () => {
+    setDriveFeedback({ type: '', message: '' });
+    try {
+      setDriveBusy(true);
+      const res = await backupToGoogleDrive();
+      setDriveFeedback({
+        type: 'success',
+        message: `Backup saved to Google Drive (${res.fileName}).`,
+      });
+    } catch (err) {
+      setDriveFeedback({
+        type: 'error',
+        message: err.message || 'Backup failed.',
+      });
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const handleDisconnectDrive = async () => {
+    setDriveFeedback({ type: '', message: '' });
+    try {
+      setDriveBusy(true);
+      await disconnectGoogleDrive();
+      setDriveFeedback({
+        type: 'info',
+        message: 'Google Drive backup disconnected.',
+      });
+    } catch (err) {
+      setDriveFeedback({
+        type: 'error',
+        message: err.message || 'Could not disconnect Google Drive.',
+      });
+    } finally {
+      setDriveBusy(false);
+    }
+  };
+
+  const driveConnected = Boolean(user?.googleDrive?.connected);
+  const lastBackupText = user?.googleDrive?.lastBackupAt
+    ? new Date(user.googleDrive.lastBackupAt).toLocaleString()
+    : 'Never backed up yet';
 
   useEffect(() => {
     setName(user?.name || '');
@@ -275,6 +349,69 @@ export default function ProfileScreen() {
           </View>
 
           <View style={styles.card}>
+            <View style={styles.driveHeaderRow}>
+              <Text style={styles.cardTitle}>Google Drive Backup (15 GB Free)</Text>
+              <View
+                style={[
+                  styles.driveStatusPill,
+                  driveConnected ? styles.driveConnectedPill : styles.driveDisconnectedPill,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.driveStatusText,
+                    driveConnected ? styles.driveConnectedText : styles.driveDisconnectedText,
+                  ]}
+                >
+                  {driveConnected ? 'Connected' : 'Not Connected'}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.cardSubtitle}>
+              {driveConnected
+                ? `Connected to ${user?.googleDrive?.email || user?.email} · Last backup: ${lastBackupText}`
+                : 'Connect your Google account to back up shop data to your free 15 GB Google Drive.'}
+            </Text>
+
+            <StatusBanner
+              type={driveFeedback.type}
+              message={driveFeedback.message}
+            />
+
+            {driveConnected ? (
+              <View style={styles.driveButtonRow}>
+                <AppButton
+                  title="Back Up Now"
+                  onPress={handleBackupNow}
+                  loading={driveBusy}
+                  icon="cloud-upload-outline"
+                  style={styles.driveHalfButton}
+                />
+                <AppButton
+                  title="Disconnect"
+                  onPress={handleDisconnectDrive}
+                  variant="outline"
+                  disabled={driveBusy}
+                  icon="unlink-outline"
+                  style={styles.driveHalfButton}
+                />
+              </View>
+            ) : (
+              <AppButton
+                title="Connect Google Drive Backup"
+                onPress={() => {
+                  setDriveFeedback({ type: '', message: '' });
+                  requestDrivePermission();
+                }}
+                variant="secondary"
+                loading={driveConnecting}
+                disabled={driveConnectDisabled}
+                icon="cloud-done-outline"
+              />
+            )}
+          </View>
+
+          <View style={styles.card}>
             <Text style={styles.cardTitle}>
               {isGoogleOnly ? 'Set a Password' : 'Change Password'}
             </Text>
@@ -428,5 +565,39 @@ const styles = StyleSheet.create({
   },
   logoutButton: {
     marginTop: 4,
+  },
+  driveHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  driveStatusPill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  driveConnectedPill: {
+    backgroundColor: COLORS.successSoft,
+  },
+  driveDisconnectedPill: {
+    backgroundColor: COLORS.surfaceMuted,
+  },
+  driveStatusText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  driveConnectedText: {
+    color: COLORS.success,
+  },
+  driveDisconnectedText: {
+    color: COLORS.textSecondary,
+  },
+  driveButtonRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  driveHalfButton: {
+    flex: 1,
   },
 });

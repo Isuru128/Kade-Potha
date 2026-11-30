@@ -1,6 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { authApi, setUnauthorizedHandler, TOKEN_STORAGE_KEY } from '../services/api';
+import {
+  authApi,
+  googleDriveApi,
+  setUnauthorizedHandler,
+  TOKEN_STORAGE_KEY,
+} from '../services/api';
 
 const AuthContext = createContext(null);
 
@@ -8,11 +13,13 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [initializing, setInitializing] = useState(true);
+  const [shouldPromptDriveBackup, setShouldPromptDriveBackup] = useState(false);
 
   const clearSession = useCallback(async () => {
     await AsyncStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
     setUser(null);
+    setShouldPromptDriveBackup(false);
   }, []);
 
   const persistSession = useCallback(async (newToken, newUser) => {
@@ -74,6 +81,9 @@ export const AuthProvider = ({ children }) => {
       const res = await authApi.register(payload);
       const { token: newToken, user: createdUser } = res.data;
       await persistSession(newToken, createdUser);
+      if (!createdUser?.googleDrive?.connected) {
+        setShouldPromptDriveBackup(true);
+      }
       return createdUser;
     },
     [persistSession]
@@ -84,6 +94,9 @@ export const AuthProvider = ({ children }) => {
       const res = await authApi.googleAuth({ idToken, accessToken });
       const { token: newToken, user: signedInUser, isNewUser } = res.data;
       await persistSession(newToken, signedInUser);
+      if (isNewUser && !signedInUser?.googleDrive?.connected) {
+        setShouldPromptDriveBackup(true);
+      }
       return { user: signedInUser, isNewUser };
     },
     [persistSession]
@@ -103,10 +116,50 @@ export const AuthProvider = ({ children }) => {
     return updatedUser;
   }, []);
 
-  const changePassword = useCallback(async ({ currentPassword, newPassword }) => {
-    await authApi.changePassword({ currentPassword, newPassword });
-    await refreshProfile();
-  }, [refreshProfile]);
+  const changePassword = useCallback(
+    async ({ currentPassword, newPassword }) => {
+      await authApi.changePassword({ currentPassword, newPassword });
+      await refreshProfile();
+    },
+    [refreshProfile]
+  );
+
+  const connectGoogleDrive = useCallback(async (payload) => {
+    const res = await googleDriveApi.connect(payload);
+    if (res.data?.user) {
+      setUser(res.data.user);
+    }
+    setShouldPromptDriveBackup(false);
+    return res.data;
+  }, []);
+
+  const backupToGoogleDrive = useCallback(async (payload = {}) => {
+    const res = await googleDriveApi.backup(payload);
+    if (res.data?.drive) {
+      setUser((prev) => (prev ? { ...prev, googleDrive: res.data.drive } : prev));
+    }
+    return res.data;
+  }, []);
+
+  const disconnectGoogleDrive = useCallback(async () => {
+    const res = await googleDriveApi.disconnect();
+    if (res.data?.user) {
+      setUser(res.data.user);
+    }
+    return res.data;
+  }, []);
+
+  const dismissDriveBackupPrompt = useCallback(async () => {
+    setShouldPromptDriveBackup(false);
+    try {
+      const res = await googleDriveApi.dismissPrompt();
+      if (res.data?.user) {
+        setUser(res.data.user);
+      }
+    } catch {
+      // Ignore dismiss network error; modal is already closed locally
+    }
+  }, []);
 
   const logout = useCallback(async () => {
     await clearSession();
@@ -118,24 +171,34 @@ export const AuthProvider = ({ children }) => {
       token,
       initializing,
       isAuthenticated: Boolean(token && user),
+      shouldPromptDriveBackup,
       login,
       register,
       googleSignIn,
       refreshProfile,
       updateProfile,
       changePassword,
+      connectGoogleDrive,
+      backupToGoogleDrive,
+      disconnectGoogleDrive,
+      dismissDriveBackupPrompt,
       logout,
     }),
     [
       user,
       token,
       initializing,
+      shouldPromptDriveBackup,
       login,
       register,
       googleSignIn,
       refreshProfile,
       updateProfile,
       changePassword,
+      connectGoogleDrive,
+      backupToGoogleDrive,
+      disconnectGoogleDrive,
+      dismissDriveBackupPrompt,
       logout,
     ]
   );

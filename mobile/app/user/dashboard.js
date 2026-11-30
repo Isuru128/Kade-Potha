@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { useAuth } from '../../src/context/AuthContext';
 import { healthApi } from '../../src/services/api';
+import GoogleDriveBackupModal from '../../src/components/common/GoogleDriveBackupModal';
 import { COLORS } from '../../src/theme/colors';
 
 const MODULES = [
@@ -52,7 +53,7 @@ const MODULES = [
 
 export default function UserDashboardScreen() {
   const router = useRouter();
-  const { user, refreshProfile } = useAuth();
+  const { user, refreshProfile, shouldPromptDriveBackup } = useAuth();
 
   const [refreshing, setRefreshing] = useState(false);
   const [health, setHealth] = useState(null);
@@ -196,6 +197,8 @@ export default function UserDashboardScreen() {
           <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
         </TouchableOpacity>
       </ScrollView>
+
+      <GoogleDriveBackupModal visible={shouldPromptDriveBackup} />
     </SafeAreaView>
   );
 }
