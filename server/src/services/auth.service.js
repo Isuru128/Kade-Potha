@@ -15,7 +15,7 @@ const buildAuthResponse = (user) => {
   };
 };
 
-export const registerUser = async ({ name, email, phone, password, shopName, shopAddress }) => {
+export const registerUser = async ({ name, email, phone, password }) => {
   const normalizedEmail = email?.trim().toLowerCase() || undefined;
   const normalizedPhone = phone?.trim() || undefined;
 
@@ -37,8 +37,6 @@ export const registerUser = async ({ name, email, phone, password, shopName, sho
     ...(normalizedPhone && { phone: normalizedPhone }),
     password,
     authProvider: 'local',
-    shopName: shopName?.trim() || '',
-    shopAddress: shopAddress?.trim() || '',
   });
 
   return buildAuthResponse(user);
