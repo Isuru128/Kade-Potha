@@ -16,6 +16,8 @@ const AppInput = ({
   autoCapitalize = 'none',
   editable = true,
   multiline = false,
+  onFocus,
+  onBlur,
   ...rest
 }) => {
   const [focused, setFocused] = useState(false);
@@ -53,8 +55,14 @@ const AppInput = ({
           autoCapitalize={autoCapitalize}
           editable={editable}
           multiline={multiline}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
           style={[styles.input, multiline && styles.multilineInput]}
           {...rest}
         />
