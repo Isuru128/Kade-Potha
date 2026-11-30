@@ -1,6 +1,7 @@
 import ApiResponse from '../utils/ApiResponse.js';
 import asyncHandler from '../utils/asyncHandler.js';
 import * as authService from '../services/auth.service.js';
+import * as googleDriveService from '../services/googleDrive.service.js';
 
 export const register = asyncHandler(async (req, res) => {
   const result = await authService.registerUser(req.body);
@@ -35,4 +36,37 @@ export const updateMe = asyncHandler(async (req, res) => {
 export const changePassword = asyncHandler(async (req, res) => {
   await authService.changeUserPassword(req.user._id, req.body);
   res.status(200).json(new ApiResponse(200, null, 'Password updated successfully'));
+});
+
+export const connectGoogleDrive = asyncHandler(async (req, res) => {
+  const result = await googleDriveService.connectGoogleDrive(req.user._id, req.body);
+  res
+    .status(200)
+    .json(new ApiResponse(200, result, 'Google Drive backup connected successfully'));
+});
+
+export const getGoogleDriveStatus = asyncHandler(async (req, res) => {
+  const drive = await googleDriveService.getGoogleDriveStatus(req.user._id);
+  res
+    .status(200)
+    .json(new ApiResponse(200, { drive }, 'Google Drive status fetched successfully'));
+});
+
+export const backupToGoogleDrive = asyncHandler(async (req, res) => {
+  const result = await googleDriveService.backupToGoogleDrive(req.user._id, req.body);
+  res
+    .status(200)
+    .json(new ApiResponse(200, result, 'Shop data backed up to Google Drive'));
+});
+
+export const disconnectGoogleDrive = asyncHandler(async (req, res) => {
+  const result = await googleDriveService.disconnectGoogleDrive(req.user._id);
+  res
+    .status(200)
+    .json(new ApiResponse(200, result, 'Google Drive backup disconnected'));
+});
+
+export const dismissGoogleDrivePrompt = asyncHandler(async (req, res) => {
+  const result = await googleDriveService.dismissGoogleDrivePrompt(req.user._id);
+  res.status(200).json(new ApiResponse(200, result, 'Google Drive prompt dismissed'));
 });
