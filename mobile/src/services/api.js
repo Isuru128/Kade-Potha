@@ -204,4 +204,19 @@ export const billApi = {
   },
 };
 
+export const reportApi = {
+  getOverview: async (params = {}) => {
+    const { data } = await api.get('/reports/overview', { params });
+    return data;
+  },
+  getTopProducts: async (params = {}) => {
+    const { data } = await api.get('/reports/top-products', { params });
+    return data;
+  },
+  getInventory: async () => {
+    const { data } = await api.get('/reports/inventory');
+    return data;
+  },
+};
+
 export default api;
