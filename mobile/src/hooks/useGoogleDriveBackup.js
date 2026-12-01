@@ -11,7 +11,7 @@ const IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || ''
 
 const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 
-export const isGoogleDriveConfigured = Boolean(
+const isGoogleDriveConfigured = Boolean(
   WEB_CLIENT_ID || ANDROID_CLIENT_ID || IOS_CLIENT_ID
 );
 

@@ -1,63 +1,68 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Modal,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 
 import { useAuth } from '../../src/context/AuthContext';
+import { useLanguage } from '../../src/context/LanguageContext';
 import { healthApi } from '../../src/services/api';
+import AppButton from '../../src/components/common/AppButton';
+import BottomNav from '../../src/components/common/BottomNav';
 import GoogleDriveBackupModal from '../../src/components/common/GoogleDriveBackupModal';
+import StatusBanner from '../../src/components/common/StatusBanner';
 import { COLORS } from '../../src/theme/colors';
 
-const MODULES = [
-  {
-    key: 'billing',
-    title: 'Billing & POS',
-    subtitle: 'Scan barcodes & print Bluetooth bills',
-    icon: 'barcode-outline',
-    color: COLORS.primary,
-    bg: COLORS.primarySoft,
-  },
-  {
-    key: 'inventory',
-    title: 'Inventory',
-    subtitle: 'Manage products & stock levels',
-    icon: 'cube-outline',
-    color: '#2563EB',
-    bg: '#EFF6FF',
-  },
-  {
-    key: 'sales',
-    title: 'Sales History',
-    subtitle: 'Review daily bills & receipts',
-    icon: 'receipt-outline',
-    color: '#D97706',
-    bg: '#FFFBEB',
-  },
-  {
-    key: 'reports',
-    title: 'Reports',
-    subtitle: 'Revenue, profit & shop insights',
-    icon: 'bar-chart-outline',
-    color: '#7C3AED',
-    bg: '#F5F3FF',
-  },
-];
+const BARCODE_TYPES = ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'qr'];
+const SCAN_COOLDOWN_MS = 1400;
+
+const formatCurrency = (amount) => {
+  const num = Number(amount) || 0;
+  return `Rs. ${num.toLocaleString('en-LK', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+};
 
 export default function UserDashboardScreen() {
   const router = useRouter();
   const { user, refreshProfile, shouldPromptDriveBackup } = useAuth();
+  const { t } = useLanguage();
+
+  const [permission, requestPermission] = useCameraPermissions();
+  const [scannerActive, setScannerActive] = useState(true);
+  const [facing, setFacing] = useState('back');
+  const [torchOn, setTorchOn] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const [manualCode, setManualCode] = useState('');
+  const [scanBanner, setScanBanner] = useState('');
+  const [cart, setCart] = useState([]);
+
+  const [editingItem, setEditingItem] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [editPrice, setEditPrice] = useState('');
+
+  const [checkoutVisible, setCheckoutVisible] = useState(false);
+  const [cashReceived, setCashReceived] = useState('');
+  const [checkoutNotice, setCheckoutNotice] = useState('');
 
   const [refreshing, setRefreshing] = useState(false);
   const [health, setHealth] = useState(null);
   const [healthError, setHealthError] = useState(false);
+
+  const lastScanRef = useRef({ code: '', at: 0 });
+  const scanTimerRef = useRef(null);
 
   const loadHealth = useCallback(async () => {
     try {
@@ -71,6 +76,9 @@ export default function UserDashboardScreen() {
 
   useEffect(() => {
     loadHealth();
+    return () => {
+      if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+    };
   }, [loadHealth]);
 
   const onRefresh = useCallback(async () => {
@@ -79,6 +87,127 @@ export default function UserDashboardScreen() {
     setRefreshing(false);
   }, [refreshProfile, loadHealth]);
 
+  const showScanFeedback = useCallback((message) => {
+    setScanBanner(message);
+    if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+    scanTimerRef.current = setTimeout(() => {
+      setScanBanner('');
+    }, 2600);
+  }, []);
+
+  const addBarcodeToCart = useCallback(
+    (rawCode) => {
+      const code = String(rawCode || '').trim();
+      if (!code) return;
+
+      setCheckoutNotice('');
+      let addedName = `Item #${code.slice(-4)}`;
+
+      setCart((prev) => {
+        const existingIndex = prev.findIndex((item) => item.barcode === code);
+        if (existingIndex !== -1) {
+          const updated = [...prev];
+          addedName = updated[existingIndex].name;
+          updated[existingIndex] = {
+            ...updated[existingIndex],
+            qty: updated[existingIndex].qty + 1,
+          };
+          return updated;
+        }
+
+        const newItem = {
+          barcode: code,
+          name: addedName,
+          unitPrice: 0,
+          qty: 1,
+        };
+        return [newItem, ...prev];
+      });
+
+      showScanFeedback(t('pos.scannedBanner', { name: addedName, code }));
+    },
+    [showScanFeedback, t]
+  );
+
+  const handleBarcodeScanned = useCallback(
+    ({ data }) => {
+      if (!scannerActive || !data) return;
+
+      const now = Date.now();
+      if (
+        lastScanRef.current.code === data &&
+        now - lastScanRef.current.at < SCAN_COOLDOWN_MS
+      ) {
+        return;
+      }
+
+      lastScanRef.current = { code: data, at: now };
+      addBarcodeToCart(data);
+    },
+    [scannerActive, addBarcodeToCart]
+  );
+
+  const handleManualAdd = () => {
+    if (!manualCode.trim()) return;
+    addBarcodeToCart(manualCode);
+    setManualCode('');
+  };
+
+  const updateQty = (barcode, delta) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.barcode === barcode ? { ...item, qty: item.qty + delta } : item
+        )
+        .filter((item) => item.qty > 0)
+    );
+  };
+
+  const removeItem = (barcode) => {
+    setCart((prev) => prev.filter((item) => item.barcode !== barcode));
+  };
+
+  const openEditItem = (item) => {
+    setEditingItem(item);
+    setEditName(item.name);
+    setEditPrice(item.unitPrice > 0 ? String(item.unitPrice) : '');
+  };
+
+  const saveEditedItem = () => {
+    if (!editingItem) return;
+    const parsedPrice = Math.max(0, Number.parseFloat(editPrice) || 0);
+    const trimmedName = editName.trim() || editingItem.name;
+
+    setCart((prev) =>
+      prev.map((item) =>
+        item.barcode === editingItem.barcode
+          ? { ...item, name: trimmedName, unitPrice: parsedPrice }
+          : item
+      )
+    );
+    setEditingItem(null);
+  };
+
+  const totalItemsCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.qty, 0),
+    [cart]
+  );
+
+  const grandTotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.qty * item.unitPrice, 0),
+    [cart]
+  );
+
+  const cashNumber = Number.parseFloat(cashReceived) || 0;
+  const changeAmount = Math.max(0, cashNumber - grandTotal);
+
+  const handleCompleteSale = () => {
+    setCheckoutVisible(false);
+    setCashReceived('');
+    setCart([]);
+    setCheckoutNotice(t('pos.saleCompletedMsg'));
+  };
+
   const initials = (user?.name || 'KP')
     .split(' ')
     .map((part) => part[0])
@@ -86,23 +215,30 @@ export default function UserDashboardScreen() {
     .toUpperCase()
     .slice(0, 2);
 
-  const needsShopSetup = !user?.shopName || !user?.shopAddress;
+  const isWeb = Platform.OS === 'web';
+  const cameraGranted = Boolean(permission?.granted);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.primary} />
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={COLORS.primary}
+          />
         }
         showsVerticalScrollIndicator={false}
       >
+        {/* Hero Card */}
         <View style={styles.heroCard}>
           <View style={styles.heroTopRow}>
             <View style={styles.heroTextWrap}>
-              <Text style={styles.greeting}>Welcome back,</Text>
+              <Text style={styles.greeting}>{t('dashboard.welcomeBack')}</Text>
               <Text style={styles.shopTitle} numberOfLines={1}>
-                {user?.shopName || user?.name || 'My Shop'}
+                {user?.shopName || user?.name || t('dashboard.myShop')}
               </Text>
               <Text style={styles.ownerMeta} numberOfLines={1}>
                 {user?.name} · {user?.phone || user?.email}
@@ -111,7 +247,7 @@ export default function UserDashboardScreen() {
 
             <TouchableOpacity
               style={styles.avatarButton}
-              onPress={() => router.push('/profile')}
+              onPress={() => router.replace('/profile')}
               activeOpacity={0.8}
             >
               <Text style={styles.avatarText}>{initials}</Text>
@@ -125,80 +261,452 @@ export default function UserDashboardScreen() {
                 healthError
                   ? { backgroundColor: '#FCA5A5' }
                   : health?.dbConnected
-                  ? { backgroundColor: '#86EFAC' }
-                  : { backgroundColor: '#FDE68A' },
+                    ? { backgroundColor: '#86EFAC' }
+                    : { backgroundColor: '#FDE68A' },
               ]}
             />
             <Text style={styles.healthText}>
               {healthError
-                ? 'Backend offline — pull to retry'
+                ? t('dashboard.backendOffline')
                 : health?.dbConnected
-                ? 'Backend & MongoDB connected'
-                : 'Checking server health...'}
+                  ? t('dashboard.backendConnected')
+                  : t('dashboard.checkingServer')}
             </Text>
           </View>
         </View>
 
-        {needsShopSetup ? (
-          <TouchableOpacity
-            style={styles.setupBanner}
-            onPress={() => router.push('/profile')}
-            activeOpacity={0.85}
-          >
-            <View style={styles.setupIconWrap}>
-              <Ionicons name="storefront-outline" size={22} color={COLORS.accent} />
+        <StatusBanner type="success" message={checkoutNotice} />
+
+        {/* Barcode Scanning Box */}
+        <View style={styles.scannerCard}>
+          <View style={styles.scannerHeader}>
+            <View style={styles.scannerTitleRow}>
+              <View style={styles.scannerIconWrap}>
+                <Ionicons name="barcode-outline" size={18} color={COLORS.primary} />
+              </View>
+              <Text style={styles.scannerTitle}>{t('pos.scannerTitle')}</Text>
+              <View
+                style={[
+                  styles.liveBadge,
+                  scannerActive && cameraGranted && !isWeb
+                    ? styles.liveBadgeActive
+                    : styles.liveBadgePaused,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.liveDot,
+                    {
+                      backgroundColor:
+                        scannerActive && cameraGranted && !isWeb
+                          ? COLORS.accent
+                          : COLORS.textMuted,
+                    },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.liveBadgeText,
+                    {
+                      color:
+                        scannerActive && cameraGranted && !isWeb
+                          ? COLORS.accentDark
+                          : COLORS.textSecondary,
+                    },
+                  ]}
+                >
+                  {scannerActive && cameraGranted && !isWeb
+                    ? t('pos.scannerLive')
+                    : t('pos.scannerPaused')}
+                </Text>
+              </View>
             </View>
-            <View style={styles.setupContent}>
-              <Text style={styles.setupTitle}>Complete your shop profile</Text>
-              <Text style={styles.setupSubtitle}>
-                Add your shop name & address to display on printed customer receipts.
+
+            {!isWeb && cameraGranted ? (
+              <View style={styles.scannerControls}>
+                <TouchableOpacity
+                  style={styles.controlBtn}
+                  onPress={() => {
+                    setCameraError('');
+                    setFacing((prev) => (prev === 'back' ? 'front' : 'back'));
+                  }}
+                  activeOpacity={0.75}
+                >
+                  <Ionicons
+                    name="camera-reverse-outline"
+                    size={16}
+                    color={COLORS.primary}
+                  />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.controlBtn, torchOn && styles.controlBtnActive]}
+                  onPress={() => setTorchOn((prev) => !prev)}
+                  activeOpacity={0.75}
+                >
+                  <Ionicons
+                    name={torchOn ? 'flash' : 'flash-outline'}
+                    size={16}
+                    color={torchOn ? COLORS.white : COLORS.primary}
+                  />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.controlBtn, !scannerActive && styles.controlBtnActive]}
+                  onPress={() => setScannerActive((prev) => !prev)}
+                  activeOpacity={0.75}
+                >
+                  <Ionicons
+                    name={scannerActive ? 'pause' : 'play'}
+                    size={16}
+                    color={!scannerActive ? COLORS.white : COLORS.primary}
+                  />
+                </TouchableOpacity>
+              </View>
+            ) : null}
+          </View>
+
+          <View style={styles.cameraBox} collapsable={false}>
+            {isWeb ? (
+              <View style={styles.cameraFallback}>
+                <Ionicons name="camera-outline" size={32} color={COLORS.primary} />
+                <Text style={styles.cameraFallbackText}>{t('pos.webCameraHint')}</Text>
+              </View>
+            ) : !cameraGranted ? (
+              <View style={styles.cameraFallback}>
+                <Ionicons name="camera-outline" size={32} color={COLORS.primary} />
+                <Text style={styles.permissionTitle}>
+                  {t('pos.cameraPermissionTitle')}
+                </Text>
+                <Text style={styles.cameraFallbackText}>
+                  {t('pos.cameraPermissionSub')}
+                </Text>
+                <TouchableOpacity
+                  style={styles.grantBtn}
+                  onPress={requestPermission}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="camera" size={16} color={COLORS.white} />
+                  <Text style={styles.grantBtnText}>{t('pos.grantCameraBtn')}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : cameraError ? (
+              <View style={styles.cameraFallback}>
+                <Ionicons name="alert-circle-outline" size={30} color={COLORS.error} />
+                <Text style={styles.cameraFallbackText}>{cameraError}</Text>
+              </View>
+            ) : (
+              <View style={styles.cameraViewport} collapsable={false}>
+                <CameraView
+                  style={styles.cameraView}
+                  facing={facing}
+                  enableTorch={facing === 'back' && torchOn}
+                  barcodeScannerSettings={{ barcodeTypes: BARCODE_TYPES }}
+                  onBarcodeScanned={scannerActive ? handleBarcodeScanned : undefined}
+                  onMountError={(e) =>
+                    setCameraError(e?.message || 'Camera preview failed to start.')
+                  }
+                />
+                {scannerActive ? (
+                  <View style={styles.scanOverlay} pointerEvents="none">
+                    <View style={styles.reticle}>
+                      <View style={[styles.corner, styles.cornerTL]} />
+                      <View style={[styles.corner, styles.cornerTR]} />
+                      <View style={[styles.corner, styles.cornerBL]} />
+                      <View style={[styles.corner, styles.cornerBR]} />
+                      <View style={styles.laserLine} />
+                    </View>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.pausedOverlay}
+                    onPress={() => setScannerActive(true)}
+                    activeOpacity={0.85}
+                  >
+                    <Ionicons name="play-circle" size={40} color={COLORS.white} />
+                    <Text style={styles.pausedText}>{t('pos.scannerPaused')}</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            )}
+          </View>
+
+          {scanBanner ? (
+            <View style={styles.scanToast}>
+              <Ionicons name="checkmark-circle" size={16} color={COLORS.accent} />
+              <Text style={styles.scanToastText} numberOfLines={1}>
+                {scanBanner}
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={20} color={COLORS.accent} />
-          </TouchableOpacity>
-        ) : null}
+          ) : null}
 
-        <Text style={styles.sectionTitle}>Shop Workspace</Text>
-
-        <View style={styles.grid}>
-          {MODULES.map((item) => (
-            <View key={item.key} style={styles.moduleCard}>
-              <View style={styles.moduleTop}>
-                <View style={[styles.moduleIconWrap, { backgroundColor: item.bg }]}>
-                  <Ionicons name={item.icon} size={24} color={item.color} />
-                </View>
-                <View style={styles.soonBadge}>
-                  <Text style={styles.soonText}>Soon</Text>
-                </View>
-              </View>
-
-              <Text style={styles.moduleTitle}>{item.title}</Text>
-              <Text style={styles.moduleSubtitle}>{item.subtitle}</Text>
+          <View style={styles.manualRow}>
+            <View style={styles.manualInputWrap}>
+              <Ionicons name="keypad-outline" size={16} color={COLORS.textMuted} />
+              <TextInput
+                value={manualCode}
+                onChangeText={setManualCode}
+                placeholder={t('pos.manualPlaceholder')}
+                placeholderTextColor={COLORS.textMuted}
+                style={styles.manualInput}
+                returnKeyType="done"
+                onSubmitEditing={handleManualAdd}
+              />
             </View>
-          ))}
+            <TouchableOpacity
+              style={styles.manualAddBtn}
+              onPress={handleManualAdd}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="add" size={18} color={COLORS.white} />
+              <Text style={styles.manualAddText}>{t('pos.addBtn')}</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
-        <Text style={styles.sectionTitle}>Account & Settings</Text>
+        {/* Carting Table for Scanned Items */}
+        <View style={styles.cartCard}>
+          <View style={styles.cartHeader}>
+            <View style={styles.cartTitleRow}>
+              <Ionicons name="cart-outline" size={19} color={COLORS.primary} />
+              <Text style={styles.cartTitle}>{t('pos.cartTitle')}</Text>
+              <View style={styles.countPill}>
+                <Text style={styles.countPillText}>{totalItemsCount}</Text>
+              </View>
+            </View>
 
-        <TouchableOpacity
-          style={styles.actionCard}
-          onPress={() => router.push('/profile')}
-          activeOpacity={0.8}
-        >
-          <View style={styles.actionIconWrap}>
-            <Ionicons name="settings-outline" size={22} color={COLORS.primary} />
+            {cart.length > 0 ? (
+              <TouchableOpacity
+                onPress={() => setCart([])}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              >
+                <Text style={styles.clearText}>{t('pos.clearCart')}</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
-          <View style={styles.actionTextWrap}>
-            <Text style={styles.actionTitle}>Shop & Owner Profile</Text>
-            <Text style={styles.actionSubtitle}>
-              Edit receipt header details, contact info & password
+
+          <View style={styles.tableHeader}>
+            <Text style={[styles.thText, styles.colItem]}>{t('pos.colItem')}</Text>
+            <Text style={[styles.thText, styles.colQty, styles.textCenter]}>
+              {t('pos.colQty')}
+            </Text>
+            <Text style={[styles.thText, styles.colPrice, styles.textRight]}>
+              {t('pos.colPrice')}
+            </Text>
+            <View style={styles.colAction} />
+          </View>
+
+          {cart.length === 0 ? (
+            <View style={styles.emptyCart}>
+              <Ionicons name="scan-outline" size={28} color={COLORS.textMuted} />
+              <Text style={styles.emptyCartTitle}>{t('pos.emptyCartTitle')}</Text>
+              <Text style={styles.emptyCartSub}>{t('pos.emptyCartSub')}</Text>
+            </View>
+          ) : (
+            cart.map((item, idx) => (
+              <View
+                key={item.barcode}
+                style={[styles.tableRow, idx > 0 && styles.tableRowBorder]}
+              >
+                <TouchableOpacity
+                  style={styles.colItem}
+                  onPress={() => openEditItem(item)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.itemName} numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                  <Text style={styles.itemBarcode} numberOfLines={1}>
+                    {item.barcode}
+                  </Text>
+                </TouchableOpacity>
+
+                <View style={[styles.colQty, styles.qtyControls]}>
+                  <TouchableOpacity
+                    style={styles.qtyBtn}
+                    onPress={() => updateQty(item.barcode, -1)}
+                  >
+                    <Ionicons name="remove" size={14} color={COLORS.primary} />
+                  </TouchableOpacity>
+                  <Text style={styles.qtyValue}>{item.qty}</Text>
+                  <TouchableOpacity
+                    style={styles.qtyBtn}
+                    onPress={() => updateQty(item.barcode, 1)}
+                  >
+                    <Ionicons name="add" size={14} color={COLORS.primary} />
+                  </TouchableOpacity>
+                </View>
+
+                <TouchableOpacity
+                  style={styles.colPrice}
+                  onPress={() => openEditItem(item)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.priceText} numberOfLines={1}>
+                    {(item.qty * item.unitPrice).toFixed(2)}
+                  </Text>
+                  <Text style={styles.unitPriceText} numberOfLines={1}>
+                    @{item.unitPrice.toFixed(2)}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.colAction}
+                  onPress={() => removeItem(item.barcode)}
+                  hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                >
+                  <Ionicons name="trash-outline" size={17} color={COLORS.error} />
+                </TouchableOpacity>
+              </View>
+            ))
+          )}
+        </View>
+
+        {/* Next Row: Total Card (Left) + Checkout Button (Right) */}
+        <View style={styles.checkoutRow}>
+          <View style={styles.totalCard}>
+            <View style={styles.totalTopRow}>
+              <Text style={styles.totalLabel}>{t('pos.totalLabel')}</Text>
+              <Text style={styles.totalItemsLabel}>
+                {totalItemsCount === 1
+                  ? t('pos.itemSingle')
+                  : t('pos.itemsCount', { count: totalItemsCount })}
+              </Text>
+            </View>
+            <Text style={styles.totalAmount} numberOfLines={1} adjustsFontSizeToFit>
+              {formatCurrency(grandTotal)}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={20} color={COLORS.textMuted} />
-        </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.checkoutBtn,
+              cart.length === 0 && styles.checkoutBtnDisabled,
+            ]}
+            disabled={cart.length === 0}
+            activeOpacity={0.85}
+            onPress={() => {
+              setCashReceived(grandTotal > 0 ? String(grandTotal) : '');
+              setCheckoutVisible(true);
+            }}
+          >
+            <Ionicons name="receipt-outline" size={20} color={COLORS.white} />
+            <Text style={styles.checkoutBtnText}>{t('pos.checkoutBtn')}</Text>
+          </TouchableOpacity>
+        </View>
       </ScrollView>
 
+      {/* Edit Scanned Item Modal */}
+      <Modal
+        visible={Boolean(editingItem)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditingItem(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>{t('pos.editPriceTitle')}</Text>
+            <Text style={styles.modalSubtitle}>{editingItem?.barcode}</Text>
+
+            <Text style={styles.modalFieldLabel}>{t('pos.itemNameLabel')}</Text>
+            <TextInput
+              value={editName}
+              onChangeText={setEditName}
+              style={styles.modalInput}
+              placeholder={t('pos.itemNameLabel')}
+              placeholderTextColor={COLORS.textMuted}
+            />
+
+            <Text style={styles.modalFieldLabel}>{t('pos.unitPriceLabel')}</Text>
+            <TextInput
+              value={editPrice}
+              onChangeText={setEditPrice}
+              keyboardType="decimal-pad"
+              style={styles.modalInput}
+              placeholder="0.00"
+              placeholderTextColor={COLORS.textMuted}
+            />
+
+            <View style={styles.modalButtonRow}>
+              <AppButton
+                title={t('pos.closeBtn')}
+                onPress={() => setEditingItem(null)}
+                variant="outline"
+                style={styles.modalHalfBtn}
+              />
+              <AppButton
+                title={t('pos.saveItemBtn')}
+                onPress={saveEditedItem}
+                style={styles.modalHalfBtn}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Checkout / Bill Summary Modal */}
+      <Modal
+        visible={checkoutVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCheckoutVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>{t('pos.checkoutTitle')}</Text>
+            <Text style={styles.modalSubtitle}>
+              {user?.shopName || t('common.appName')}
+            </Text>
+
+            <View style={styles.receiptBox}>
+              {cart.map((item) => (
+                <View key={item.barcode} style={styles.receiptRow}>
+                  <Text style={styles.receiptName} numberOfLines={1}>
+                    {item.qty}× {item.name}
+                  </Text>
+                  <Text style={styles.receiptAmount}>
+                    {formatCurrency(item.qty * item.unitPrice)}
+                  </Text>
+                </View>
+              ))}
+              <View style={styles.receiptTotalRow}>
+                <Text style={styles.receiptTotalLabel}>{t('pos.totalLabel')}</Text>
+                <Text style={styles.receiptTotalValue}>
+                  {formatCurrency(grandTotal)}
+                </Text>
+              </View>
+            </View>
+
+            <Text style={styles.modalFieldLabel}>{t('pos.cashReceivedLabel')}</Text>
+            <TextInput
+              value={cashReceived}
+              onChangeText={setCashReceived}
+              keyboardType="decimal-pad"
+              style={styles.modalInput}
+              placeholder="0.00"
+              placeholderTextColor={COLORS.textMuted}
+            />
+
+            <View style={styles.changeRow}>
+              <Text style={styles.changeLabel}>{t('pos.changeLabel')}</Text>
+              <Text style={styles.changeValue}>{formatCurrency(changeAmount)}</Text>
+            </View>
+
+            <AppButton
+              title={t('pos.completeSaleBtn')}
+              onPress={handleCompleteSale}
+              icon="print-outline"
+              style={styles.completeSaleBtn}
+            />
+            <AppButton
+              title={t('pos.closeBtn')}
+              onPress={() => setCheckoutVisible(false)}
+              variant="outline"
+            />
+          </View>
+        </View>
+      </Modal>
+
       <GoogleDriveBackupModal visible={shouldPromptDriveBackup} />
+      <BottomNav activeTab="pos" />
     </SafeAreaView>
   );
 }
@@ -209,18 +717,18 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
   },
   scrollContent: {
-    padding: 20,
-    paddingBottom: 32,
+    padding: 16,
+    paddingBottom: 28,
   },
   heroCard: {
     backgroundColor: COLORS.primary,
-    borderRadius: 22,
-    padding: 20,
-    marginBottom: 18,
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 14,
     shadowColor: COLORS.primaryDark,
-    shadowOffset: { width: 0, height: 8 },
+    shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.18,
-    shadowRadius: 14,
+    shadowRadius: 12,
     elevation: 4,
   },
   heroTopRow: {
@@ -230,28 +738,28 @@ const styles = StyleSheet.create({
   },
   heroTextWrap: {
     flex: 1,
-    marginRight: 14,
+    marginRight: 12,
   },
   greeting: {
-    fontSize: 13,
+    fontSize: 12,
     color: COLORS.primaryLight,
     fontWeight: '500',
   },
   shopTitle: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '800',
     color: COLORS.white,
-    marginTop: 2,
+    marginTop: 1,
   },
   ownerMeta: {
-    fontSize: 13,
-    color: '#CCFBF1',
-    marginTop: 4,
+    fontSize: 12.5,
+    color: COLORS.primaryLight,
+    marginTop: 3,
   },
   avatarButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     backgroundColor: 'rgba(255,255,255,0.2)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -259,15 +767,15 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.35)',
   },
   avatarText: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
     color: COLORS.white,
   },
   healthRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 16,
-    paddingTop: 12,
+    marginTop: 12,
+    paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.16)',
   },
@@ -278,131 +786,609 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   healthText: {
-    fontSize: 12,
-    color: '#E2E8F0',
+    fontSize: 11.5,
+    color: COLORS.primaryLight,
     fontWeight: '500',
   },
-  setupBanner: {
+
+  /* Scanner Card */
+  scannerCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 14,
+  },
+  scannerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.accentSoft,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 20,
+    justifyContent: 'space-between',
+    marginBottom: 10,
   },
-  setupIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: COLORS.white,
+  scannerTitleRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  setupContent: {
+    gap: 6,
     flex: 1,
     marginRight: 8,
   },
-  setupTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#92400E',
-  },
-  setupSubtitle: {
-    fontSize: 12,
-    color: '#B45309',
-    marginTop: 2,
-    lineHeight: 17,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.text,
-    marginBottom: 12,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
-  moduleCard: {
-    width: '48%',
-    backgroundColor: COLORS.surface,
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  moduleTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 14,
-  },
-  moduleIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
+  scannerIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: COLORS.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  soonBadge: {
-    backgroundColor: COLORS.surfaceMuted,
+  scannerTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  liveBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
   },
-  soonText: {
-    fontSize: 10,
+  liveBadgeActive: {
+    backgroundColor: COLORS.accentSoft,
+  },
+  liveBadgePaused: {
+    backgroundColor: COLORS.surfaceMuted,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  liveBadgeText: {
+    fontSize: 10.5,
     fontWeight: '700',
-    color: COLORS.textSecondary,
-    textTransform: 'uppercase',
   },
-  moduleTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-  moduleSubtitle: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    marginTop: 4,
-    lineHeight: 16,
-  },
-  actionCard: {
+  scannerControls: {
     flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    gap: 6,
   },
-  actionIconWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
+  controlBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: COLORS.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  controlBtnActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  cameraBox: {
+    width: '100%',
+    height: 210,
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1.5,
+    borderColor: COLORS.primaryLight,
+    marginBottom: 10,
+    position: 'relative',
+  },
+  cameraViewport: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+    position: 'relative',
+  },
+  cameraView: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  cameraFallback: {
+    flex: 1,
     backgroundColor: COLORS.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    paddingHorizontal: 20,
+    gap: 6,
   },
-  actionTextWrap: {
+  permissionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginTop: 2,
+  },
+  cameraFallbackText: {
+    fontSize: 12.5,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    lineHeight: 18,
+  },
+  grantBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  grantBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  scanOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reticle: {
+    width: '68%',
+    height: 112,
+    position: 'relative',
+    justifyContent: 'center',
+  },
+  corner: {
+    position: 'absolute',
+    width: 22,
+    height: 22,
+    borderColor: COLORS.accent,
+  },
+  cornerTL: {
+    top: 0,
+    left: 0,
+    borderTopWidth: 3.5,
+    borderLeftWidth: 3.5,
+    borderTopLeftRadius: 6,
+  },
+  cornerTR: {
+    top: 0,
+    right: 0,
+    borderTopWidth: 3.5,
+    borderRightWidth: 3.5,
+    borderTopRightRadius: 6,
+  },
+  cornerBL: {
+    bottom: 0,
+    left: 0,
+    borderBottomWidth: 3.5,
+    borderLeftWidth: 3.5,
+    borderBottomLeftRadius: 6,
+  },
+  cornerBR: {
+    bottom: 0,
+    right: 0,
+    borderBottomWidth: 3.5,
+    borderRightWidth: 3.5,
+    borderBottomRightRadius: 6,
+  },
+  laserLine: {
+    height: 2,
+    backgroundColor: COLORS.accent,
+    marginHorizontal: 10,
+    opacity: 0.9,
+  },
+  pausedOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 10,
+    backgroundColor: 'rgba(11, 30, 69, 0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  pausedText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  scanToast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.accentSoft,
+    borderWidth: 1,
+    borderColor: COLORS.accentBorder,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginBottom: 10,
+  },
+  scanToastText: {
     flex: 1,
-    marginRight: 8,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: COLORS.accentDark,
   },
-  actionTitle: {
+  manualRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  manualInputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 11,
+    paddingHorizontal: 10,
+    height: 42,
+  },
+  manualInput: {
+    flex: 1,
+    fontSize: 13.5,
+    color: COLORS.text,
+  },
+  manualAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 42,
+    paddingHorizontal: 14,
+    borderRadius: 11,
+    backgroundColor: COLORS.primary,
+    justifyContent: 'center',
+  },
+  manualAddText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+
+  /* Cart Table Card */
+  cartCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 14,
+  },
+  cartHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  cartTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  cartTitle: {
     fontSize: 15,
     fontWeight: '700',
     color: COLORS.text,
   },
-  actionSubtitle: {
+  countPill: {
+    backgroundColor: COLORS.primarySoft,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  countPillText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: COLORS.primary,
+  },
+  clearText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.error,
+  },
+  tableHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surfaceMuted,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 4,
+  },
+  thText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  colItem: {
+    flex: 2.2,
+    paddingRight: 6,
+  },
+  colQty: {
+    flex: 1.45,
+  },
+  colPrice: {
+    flex: 1.35,
+    alignItems: 'flex-end',
+    paddingRight: 8,
+  },
+  colAction: {
+    width: 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textCenter: {
+    textAlign: 'center',
+  },
+  textRight: {
+    textAlign: 'right',
+  },
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+  },
+  tableRowBorder: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  itemName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  itemBarcode: {
+    fontSize: 11,
+    color: COLORS.textMuted,
+    marginTop: 1,
+  },
+  qtyControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  qtyBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: COLORS.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qtyValue: {
+    minWidth: 20,
+    textAlign: 'center',
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  priceText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  unitPriceText: {
+    fontSize: 10.5,
+    color: COLORS.textMuted,
+    marginTop: 1,
+  },
+  emptyCart: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 26,
+    paddingHorizontal: 16,
+    gap: 4,
+  },
+  emptyCartTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginTop: 4,
+  },
+  emptyCartSub: {
     fontSize: 12,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    lineHeight: 17,
+  },
+
+  /* Total Card (Left) + Checkout Button (Right) */
+  checkoutRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 12,
+  },
+  totalCard: {
+    flex: 1.2,
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: 1.5,
+    borderColor: COLORS.primaryLight,
+    justifyContent: 'center',
+  },
+  totalTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  totalLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  totalItemsLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  totalAmount: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: COLORS.primaryDark,
+  },
+  checkoutBtn: {
+    flex: 1,
+    backgroundColor: COLORS.accent,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    shadowColor: COLORS.accentDark,
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  checkoutBtnDisabled: {
+    opacity: 0.5,
+  },
+  checkoutBtnText: {
+    fontSize: 15.5,
+    fontWeight: '800',
+    color: COLORS.white,
+  },
+
+  /* Modals */
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(11, 30, 69, 0.56)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 400,
+    backgroundColor: COLORS.surface,
+    borderRadius: 22,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.text,
+  },
+  modalSubtitle: {
+    fontSize: 12.5,
     color: COLORS.textSecondary,
     marginTop: 2,
+    marginBottom: 14,
+  },
+  modalFieldLabel: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 6,
+  },
+  modalInput: {
+    backgroundColor: COLORS.background,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    height: 46,
+    fontSize: 15,
+    color: COLORS.text,
+    marginBottom: 12,
+  },
+  modalButtonRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  modalHalfBtn: {
+    flex: 1,
+  },
+  receiptBox: {
+    backgroundColor: COLORS.background,
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 14,
+    gap: 6,
+  },
+  receiptRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  receiptName: {
+    flex: 1,
+    fontSize: 13,
+    color: COLORS.text,
+  },
+  receiptAmount: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  receiptTotalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    borderTopColor: COLORS.borderStrong,
+    paddingTop: 8,
+    marginTop: 4,
+  },
+  receiptTotalLabel: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.text,
+  },
+  receiptTotalValue: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.primaryDark,
+  },
+  changeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: COLORS.accentSoft,
+    borderWidth: 1,
+    borderColor: COLORS.accentBorder,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 14,
+  },
+  changeLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.accentDark,
+  },
+  changeValue: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.accentDark,
+  },
+  completeSaleBtn: {
+    marginBottom: 10,
   },
 });

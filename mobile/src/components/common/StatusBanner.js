@@ -12,13 +12,13 @@ const TONES = {
   },
   success: {
     bg: COLORS.successSoft,
-    border: '#BBF7D0',
-    color: COLORS.success,
+    border: COLORS.accentBorder,
+    color: COLORS.accentDark,
     icon: 'checkmark-circle-outline',
   },
   info: {
     bg: COLORS.infoSoft,
-    border: '#BFDBFE',
+    border: COLORS.primaryLight,
     color: COLORS.info,
     icon: 'information-circle-outline',
   },
