@@ -17,64 +17,19 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 
 import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
+import { productApi } from '../../src/services/api';
+import {
+  BARCODE_TYPES,
+  formatLKR,
+  isValidProductBarcode,
+} from '../../src/utils/barcode';
 import AppButton from '../../src/components/common/AppButton';
 import BottomNav from '../../src/components/common/BottomNav';
 import GoogleDriveBackupModal from '../../src/components/common/GoogleDriveBackupModal';
 import StatusBanner from '../../src/components/common/StatusBanner';
 import { COLORS } from '../../src/theme/colors';
 
-// Strictly 1D retail/product barcodes only (excludes QR, Aztec, DataMatrix, PDF417)
-const BARCODE_TYPES = [
-  'ean13',
-  'ean8',
-  'upc_a',
-  'upc_e',
-  'code128',
-  'code39',
-  'code93',
-  'itf14',
-  'codabar',
-];
-
-const ALLOWED_BARCODE_TYPES = new Set([
-  ...BARCODE_TYPES,
-  // Android ML Kit numeric 1D barcode format IDs (excludes QR=256, DataMatrix=16, PDF417=2048, Aztec=4096)
-  '1',    // CODE_128
-  '2',    // CODE_39
-  '4',    // CODE_93
-  '8',    // CODABAR
-  '32',   // EAN_13
-  '64',   // EAN_8
-  '128',  // ITF
-  '512',  // UPC_A
-  '1024', // UPC_E
-]);
-
-const URL_OR_NON_BARCODE_PATTERN =
-  /(:\/\/|www\.|mailto:|tel:|sms:|wifi:|vcard:|fb\.|facebook\.|instagram\.|youtu|wa\.me|\s)/i;
-const VALID_BARCODE_VALUE_PATTERN = /^[A-Za-z0-9\-.$+/%]{4,48}$/;
-
-const isValidProductBarcode = (type, rawData) => {
-  const normalizedType = String(type ?? '').trim().toLowerCase();
-  if (normalizedType && !ALLOWED_BARCODE_TYPES.has(normalizedType)) {
-    return false;
-  }
-
-  const code = String(rawData ?? '').trim();
-  if (!code) return false;
-  if (URL_OR_NON_BARCODE_PATTERN.test(code)) return false;
-  return VALID_BARCODE_VALUE_PATTERN.test(code);
-};
-
 const SCAN_COOLDOWN_MS = 1400;
-
-const formatCurrency = (amount) => {
-  const num = Number(amount) || 0;
-  return `Rs. ${num.toLocaleString('en-LK', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-};
 
 export default function UserDashboardScreen() {
   const router = useRouter();
@@ -126,37 +81,78 @@ export default function UserDashboardScreen() {
   }, []);
 
   const addBarcodeToCart = useCallback(
-    (rawCode) => {
+    async (rawCode) => {
       const code = String(rawCode || '').trim();
       if (!code) return;
 
       setCheckoutNotice('');
-      let addedName = `Item #${code.slice(-4)}`;
 
+      // Increment immediately if already in the current cart
+      const existingInCart = cart.find((item) => item.barcode === code);
+      if (existingInCart) {
+        setCart((prev) =>
+          prev.map((item) =>
+            item.barcode === code ? { ...item, qty: item.qty + 1 } : item
+          )
+        );
+        showScanFeedback(
+          t('pos.scannedBanner', { name: existingInCart.name, code })
+        );
+        return;
+      }
+
+      // Look up real product from MongoDB Inventory
+      try {
+        const res = await productApi.getByBarcode(code);
+        const found = res.data?.product;
+        if (found) {
+          setCart((prev) => {
+            const idx = prev.findIndex((item) => item.barcode === code);
+            if (idx !== -1) {
+              const updated = [...prev];
+              updated[idx] = { ...updated[idx], qty: updated[idx].qty + 1 };
+              return updated;
+            }
+            return [
+              {
+                productId: found._id,
+                barcode: code,
+                name: found.name,
+                unitPrice: Number(found.sellingPrice) || 0,
+                unit: found.unit || 'pcs',
+                qty: 1,
+              },
+              ...prev,
+            ];
+          });
+          showScanFeedback(t('pos.scannedBanner', { name: found.name, code }));
+          return;
+        }
+      } catch {
+        // Product not found in inventory — add editable fallback item so billing isn't blocked
+      }
+
+      const fallbackName = `Item #${code.slice(-4)}`;
       setCart((prev) => {
-        const existingIndex = prev.findIndex((item) => item.barcode === code);
-        if (existingIndex !== -1) {
+        const idx = prev.findIndex((item) => item.barcode === code);
+        if (idx !== -1) {
           const updated = [...prev];
-          addedName = updated[existingIndex].name;
-          updated[existingIndex] = {
-            ...updated[existingIndex],
-            qty: updated[existingIndex].qty + 1,
-          };
+          updated[idx] = { ...updated[idx], qty: updated[idx].qty + 1 };
           return updated;
         }
-
-        const newItem = {
-          barcode: code,
-          name: addedName,
-          unitPrice: 0,
-          qty: 1,
-        };
-        return [newItem, ...prev];
+        return [
+          {
+            barcode: code,
+            name: fallbackName,
+            unitPrice: 0,
+            qty: 1,
+          },
+          ...prev,
+        ];
       });
-
-      showScanFeedback(t('pos.scannedBanner', { name: addedName, code }));
+      showScanFeedback(t('pos.notInInventoryBanner', { code }));
     },
-    [showScanFeedback, t]
+    [cart, showScanFeedback, t]
   );
 
   const handleBarcodeScanned = useCallback(
@@ -296,12 +292,6 @@ export default function UserDashboardScreen() {
                   styles.printerDot,
                   { backgroundColor: printerConnected ? '#86EFAC' : '#FDE68A' },
                 ]}
-              />
-              <Ionicons
-                name="bluetooth"
-                size={14}
-                color={COLORS.primaryLight}
-                style={styles.printerBtIcon}
               />
               <Text style={styles.printerText}>
                 {printerConnected
@@ -580,7 +570,7 @@ export default function UserDashboardScreen() {
               </Text>
             </View>
             <Text style={styles.totalAmount} numberOfLines={1} adjustsFontSizeToFit>
-              {formatCurrency(grandTotal)}
+              {formatLKR(grandTotal)}
             </Text>
           </View>
 
@@ -671,14 +661,14 @@ export default function UserDashboardScreen() {
                     {item.qty}× {item.name}
                   </Text>
                   <Text style={styles.receiptAmount}>
-                    {formatCurrency(item.qty * item.unitPrice)}
+                    {formatLKR(item.qty * item.unitPrice)}
                   </Text>
                 </View>
               ))}
               <View style={styles.receiptTotalRow}>
                 <Text style={styles.receiptTotalLabel}>{t('pos.totalLabel')}</Text>
                 <Text style={styles.receiptTotalValue}>
-                  {formatCurrency(grandTotal)}
+                  {formatLKR(grandTotal)}
                 </Text>
               </View>
             </View>
@@ -695,7 +685,7 @@ export default function UserDashboardScreen() {
 
             <View style={styles.changeRow}>
               <Text style={styles.changeLabel}>{t('pos.changeLabel')}</Text>
-              <Text style={styles.changeValue}>{formatCurrency(changeAmount)}</Text>
+              <Text style={styles.changeValue}>{formatLKR(changeAmount)}</Text>
             </View>
 
             <AppButton
@@ -847,9 +837,6 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     marginRight: 7,
-  },
-  printerBtIcon: {
-    marginRight: 5,
   },
   printerText: {
     fontSize: 12,
