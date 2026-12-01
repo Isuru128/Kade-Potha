@@ -150,6 +150,7 @@ The API will run at `http://localhost:5000` (health check: `GET /api/v1/health`)
 | `GET` | `/api/v1/admin/stats` | Admin JWT | Get `totalUsers` and `totalShops` counts |
 | `GET` | `/api/v1/products` | Bearer JWT | List shop inventory with search, category/stock filters, and summary stats |
 | `GET` | `/api/v1/products/barcode/:barcode` | Bearer JWT | Look up a shop product by 1D barcode for POS billing |
+<<<<<<< Updated upstream
 | `POST` | `/api/v1/products` | Bearer JWT | Add a new product to shop inventory |
 | `PUT` | `/api/v1/products/:id` | Bearer JWT | Update product details |
 | `PATCH` | `/api/v1/products/:id/stock` | Bearer JWT | Quick stock adjustment (`adjustment` or `stock`) |
@@ -161,6 +162,14 @@ The API will run at `http://localhost:5000` (health check: `GET /api/v1/health`)
 | `DELETE` | `/api/v1/bills/:id` | Bearer JWT | Delete a bill (restoring stock if not already voided) |
 
 > **Planned Module Routes:** `/api/v1/reports`.
+=======
+| `POST` | `/api/v1/products` | Bearer JWT | Add a new product (`name`, `sellingPrice`, optional `barcode`, `category`, `unit`, `costPrice`, `stock`, `lowStockThreshold`) |
+| `PUT` | `/api/v1/products/:id` | Bearer JWT | Update product details |
+| `PATCH` | `/api/v1/products/:id/stock` | Bearer JWT | Quick stock adjustment (`adjustment` or `stock`) |
+| `DELETE` | `/api/v1/products/:id` | Bearer JWT | Delete a product from inventory |
+
+> **Planned Module Routes:** `/api/v1/bills` (billing & sales) and `/api/v1/reports`.
+>>>>>>> Stashed changes
 
 ---
 
