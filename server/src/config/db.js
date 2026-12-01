@@ -7,7 +7,7 @@ export const connectDB = async () => {
   }
 
   const conn = await mongoose.connect(env.mongoUri);
-  console.log(`MongoDB connected: ${conn.connection.host}`);
+  console.log(`MongoDB connected.`);
   return conn;
 };
 
