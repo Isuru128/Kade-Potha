@@ -150,4 +150,35 @@ export const googleDriveApi = {
   },
 };
 
+export const productApi = {
+  list: async (params = {}) => {
+    const { data } = await api.get('/products', { params });
+    return data;
+  },
+  getById: async (id) => {
+    const { data } = await api.get(`/products/${id}`);
+    return data;
+  },
+  getByBarcode: async (barcode) => {
+    const { data } = await api.get(`/products/barcode/${encodeURIComponent(barcode)}`);
+    return data;
+  },
+  create: async (payload) => {
+    const { data } = await api.post('/products', payload);
+    return data;
+  },
+  update: async (id, payload) => {
+    const { data } = await api.put(`/products/${id}`, payload);
+    return data;
+  },
+  adjustStock: async (id, payload) => {
+    const { data } = await api.patch(`/products/${id}/stock`, payload);
+    return data;
+  },
+  remove: async (id) => {
+    const { data } = await api.delete(`/products/${id}`);
+    return data;
+  },
+};
+
 export default api;
