@@ -181,4 +181,27 @@ export const productApi = {
   },
 };
 
+export const billApi = {
+  list: async (params = {}) => {
+    const { data } = await api.get('/bills', { params });
+    return data;
+  },
+  getById: async (id) => {
+    const { data } = await api.get(`/bills/${id}`);
+    return data;
+  },
+  create: async (payload) => {
+    const { data } = await api.post('/bills', payload);
+    return data;
+  },
+  voidBill: async (id) => {
+    const { data } = await api.patch(`/bills/${id}/void`);
+    return data;
+  },
+  remove: async (id) => {
+    const { data } = await api.delete(`/bills/${id}`);
+    return data;
+  },
+};
+
 export default api;
