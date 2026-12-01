@@ -17,7 +17,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 
 import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
-import { productApi } from '../../src/services/api';
+import { billApi, productApi } from '../../src/services/api';
 import {
   BARCODE_TYPES,
   formatLKR,
@@ -30,6 +30,13 @@ import StatusBanner from '../../src/components/common/StatusBanner';
 import { COLORS } from '../../src/theme/colors';
 
 const SCAN_COOLDOWN_MS = 1400;
+
+const PAYMENT_OPTIONS = [
+  { key: 'cash', labelKey: 'sales.payCash' },
+  { key: 'card', labelKey: 'sales.payCard' },
+  { key: 'transfer', labelKey: 'sales.payTransfer' },
+  { key: 'credit', labelKey: 'sales.payCredit' },
+];
 
 export default function UserDashboardScreen() {
   const router = useRouter();
@@ -50,7 +57,12 @@ export default function UserDashboardScreen() {
   const [editPrice, setEditPrice] = useState('');
 
   const [checkoutVisible, setCheckoutVisible] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState('cash');
+  const [discountInput, setDiscountInput] = useState('');
+  const [customerName, setCustomerName] = useState('');
   const [cashReceived, setCashReceived] = useState('');
+  const [checkoutSaving, setCheckoutSaving] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
   const [checkoutNotice, setCheckoutNotice] = useState('');
 
   const [refreshing, setRefreshing] = useState(false);
@@ -225,14 +237,53 @@ export default function UserDashboardScreen() {
     [cart]
   );
 
+  const discountAmount = Math.min(
+    grandTotal,
+    Math.max(0, Number.parseFloat(discountInput) || 0)
+  );
+  const finalTotal = Math.max(0, grandTotal - discountAmount);
   const cashNumber = Number.parseFloat(cashReceived) || 0;
-  const changeAmount = Math.max(0, cashNumber - grandTotal);
+  const changeAmount =
+    paymentMethod === 'cash' ? Math.max(0, cashNumber - finalTotal) : 0;
 
-  const handleCompleteSale = () => {
-    setCheckoutVisible(false);
-    setCashReceived('');
-    setCart([]);
-    setCheckoutNotice(t('pos.saleCompletedMsg'));
+  const handleCompleteSale = async () => {
+    if (cart.length === 0) return;
+
+    setCheckoutError('');
+    try {
+      setCheckoutSaving(true);
+      const res = await billApi.create({
+        items: cart.map((item) => ({
+          productId: item.productId || undefined,
+          barcode: item.barcode,
+          name: item.name,
+          unit: item.unit || 'pcs',
+          qty: item.qty,
+          unitPrice: item.unitPrice,
+        })),
+        discount: discountAmount,
+        paymentMethod,
+        cashReceived: paymentMethod === 'cash' ? cashNumber || finalTotal : finalTotal,
+        customerName: customerName.trim(),
+      });
+
+      const savedBill = res.data?.bill;
+      setCheckoutVisible(false);
+      setCashReceived('');
+      setDiscountInput('');
+      setCustomerName('');
+      setPaymentMethod('cash');
+      setCart([]);
+      setCheckoutNotice(
+        savedBill?.billNumber
+          ? t('sales.billSavedMsg', { billNumber: savedBill.billNumber })
+          : t('pos.saleCompletedMsg')
+      );
+    } catch (err) {
+      setCheckoutError(err.message || t('sales.billSaveFailed'));
+    } finally {
+      setCheckoutSaving(false);
+    }
   };
 
   const initials = (user?.name || 'KP')
@@ -582,6 +633,10 @@ export default function UserDashboardScreen() {
             disabled={cart.length === 0}
             activeOpacity={0.85}
             onPress={() => {
+              setCheckoutError('');
+              setPaymentMethod('cash');
+              setDiscountInput('');
+              setCustomerName('');
               setCashReceived(grandTotal > 0 ? String(grandTotal) : '');
               setCheckoutVisible(true);
             }}
@@ -645,60 +700,130 @@ export default function UserDashboardScreen() {
         visible={checkoutVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setCheckoutVisible(false)}
+        onRequestClose={() => !checkoutSaving && setCheckoutVisible(false)}
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{t('pos.checkoutTitle')}</Text>
-            <Text style={styles.modalSubtitle}>
-              {user?.shopName || t('common.appName')}
-            </Text>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              <Text style={styles.modalTitle}>{t('pos.checkoutTitle')}</Text>
+              <Text style={styles.modalSubtitle}>
+                {user?.shopName || t('common.appName')}
+              </Text>
 
-            <View style={styles.receiptBox}>
-              {cart.map((item) => (
-                <View key={item.barcode} style={styles.receiptRow}>
-                  <Text style={styles.receiptName} numberOfLines={1}>
-                    {item.qty}× {item.name}
-                  </Text>
-                  <Text style={styles.receiptAmount}>
-                    {formatLKR(item.qty * item.unitPrice)}
+              <StatusBanner type="error" message={checkoutError} />
+
+              <View style={styles.receiptBox}>
+                {cart.map((item) => (
+                  <View key={item.barcode} style={styles.receiptRow}>
+                    <Text style={styles.receiptName} numberOfLines={1}>
+                      {item.qty}× {item.name}
+                    </Text>
+                    <Text style={styles.receiptAmount}>
+                      {formatLKR(item.qty * item.unitPrice)}
+                    </Text>
+                  </View>
+                ))}
+                {discountAmount > 0 ? (
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.receiptName}>{t('sales.discountLabel')}</Text>
+                    <Text style={[styles.receiptAmount, { color: COLORS.error }]}>
+                      - {formatLKR(discountAmount)}
+                    </Text>
+                  </View>
+                ) : null}
+                <View style={styles.receiptTotalRow}>
+                  <Text style={styles.receiptTotalLabel}>{t('pos.totalLabel')}</Text>
+                  <Text style={styles.receiptTotalValue}>
+                    {formatLKR(finalTotal)}
                   </Text>
                 </View>
-              ))}
-              <View style={styles.receiptTotalRow}>
-                <Text style={styles.receiptTotalLabel}>{t('pos.totalLabel')}</Text>
-                <Text style={styles.receiptTotalValue}>
-                  {formatLKR(grandTotal)}
-                </Text>
               </View>
-            </View>
 
-            <Text style={styles.modalFieldLabel}>{t('pos.cashReceivedLabel')}</Text>
-            <TextInput
-              value={cashReceived}
-              onChangeText={setCashReceived}
-              keyboardType="decimal-pad"
-              style={styles.modalInput}
-              placeholder="0.00"
-              placeholderTextColor={COLORS.textMuted}
-            />
+              <Text style={styles.modalFieldLabel}>{t('sales.paymentMethodLabel')}</Text>
+              <View style={styles.paymentChipRow}>
+                {PAYMENT_OPTIONS.map((opt) => {
+                  const active = paymentMethod === opt.key;
+                  return (
+                    <TouchableOpacity
+                      key={opt.key}
+                      style={[styles.payChip, active && styles.payChipActive]}
+                      onPress={() => setPaymentMethod(opt.key)}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        style={[
+                          styles.payChipText,
+                          active && styles.payChipTextActive,
+                        ]}
+                      >
+                        {t(opt.labelKey)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
 
-            <View style={styles.changeRow}>
-              <Text style={styles.changeLabel}>{t('pos.changeLabel')}</Text>
-              <Text style={styles.changeValue}>{formatLKR(changeAmount)}</Text>
-            </View>
+              <View style={styles.modalTwoCol}>
+                <View style={styles.modalCol}>
+                  <Text style={styles.modalFieldLabel}>{t('sales.discountLabel')}</Text>
+                  <TextInput
+                    value={discountInput}
+                    onChangeText={setDiscountInput}
+                    keyboardType="decimal-pad"
+                    style={styles.modalInput}
+                    placeholder="0.00"
+                    placeholderTextColor={COLORS.textMuted}
+                  />
+                </View>
+                {paymentMethod === 'cash' ? (
+                  <View style={styles.modalCol}>
+                    <Text style={styles.modalFieldLabel}>{t('pos.cashReceivedLabel')}</Text>
+                    <TextInput
+                      value={cashReceived}
+                      onChangeText={setCashReceived}
+                      keyboardType="decimal-pad"
+                      style={styles.modalInput}
+                      placeholder="0.00"
+                      placeholderTextColor={COLORS.textMuted}
+                    />
+                  </View>
+                ) : null}
+              </View>
 
-            <AppButton
-              title={t('pos.completeSaleBtn')}
-              onPress={handleCompleteSale}
-              icon="print-outline"
-              style={styles.completeSaleBtn}
-            />
-            <AppButton
-              title={t('pos.closeBtn')}
-              onPress={() => setCheckoutVisible(false)}
-              variant="outline"
-            />
+              <Text style={styles.modalFieldLabel}>{t('sales.customerNameLabel')}</Text>
+              <TextInput
+                value={customerName}
+                onChangeText={setCustomerName}
+                style={styles.modalInput}
+                placeholder={t('sales.customerNamePlaceholder')}
+                placeholderTextColor={COLORS.textMuted}
+                autoCapitalize="words"
+              />
+
+              {paymentMethod === 'cash' ? (
+                <View style={styles.changeRow}>
+                  <Text style={styles.changeLabel}>{t('pos.changeLabel')}</Text>
+                  <Text style={styles.changeValue}>{formatLKR(changeAmount)}</Text>
+                </View>
+              ) : null}
+
+              <AppButton
+                title={t('pos.completeSaleBtn')}
+                onPress={handleCompleteSale}
+                loading={checkoutSaving}
+                icon="print-outline"
+                style={styles.completeSaleBtn}
+              />
+              <AppButton
+                title={t('pos.closeBtn')}
+                onPress={() => setCheckoutVisible(false)}
+                disabled={checkoutSaving}
+                variant="outline"
+              />
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -1326,6 +1451,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 400,
+    maxHeight: '88%',
     backgroundColor: COLORS.surface,
     borderRadius: 22,
     padding: 20,
@@ -1434,6 +1560,39 @@ const styles = StyleSheet.create({
   },
   completeSaleBtn: {
     marginBottom: 10,
+  },
+  paymentChipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  payChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: COLORS.background,
+    borderWidth: 1.2,
+    borderColor: COLORS.border,
+  },
+  payChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  payChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  payChipTextActive: {
+    color: COLORS.white,
+  },
+  modalTwoCol: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  modalCol: {
+    flex: 1,
   },
   printerModalStatusBox: {
     flexDirection: 'row',
