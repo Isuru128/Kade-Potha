@@ -17,23 +17,19 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 
 import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
-import { healthApi } from '../../src/services/api';
+import { productApi } from '../../src/services/api';
+import {
+  BARCODE_TYPES,
+  formatLKR,
+  isValidProductBarcode,
+} from '../../src/utils/barcode';
 import AppButton from '../../src/components/common/AppButton';
 import BottomNav from '../../src/components/common/BottomNav';
 import GoogleDriveBackupModal from '../../src/components/common/GoogleDriveBackupModal';
 import StatusBanner from '../../src/components/common/StatusBanner';
 import { COLORS } from '../../src/theme/colors';
 
-const BARCODE_TYPES = ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'qr'];
 const SCAN_COOLDOWN_MS = 1400;
-
-const formatCurrency = (amount) => {
-  const num = Number(amount) || 0;
-  return `Rs. ${num.toLocaleString('en-LK', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-};
 
 export default function UserDashboardScreen() {
   const router = useRouter();
@@ -58,34 +54,23 @@ export default function UserDashboardScreen() {
   const [checkoutNotice, setCheckoutNotice] = useState('');
 
   const [refreshing, setRefreshing] = useState(false);
-  const [health, setHealth] = useState(null);
-  const [healthError, setHealthError] = useState(false);
+  const [printerConnected, setPrinterConnected] = useState(false);
+  const [printerModalVisible, setPrinterModalVisible] = useState(false);
 
   const lastScanRef = useRef({ code: '', at: 0 });
   const scanTimerRef = useRef(null);
 
-  const loadHealth = useCallback(async () => {
-    try {
-      setHealthError(false);
-      const res = await healthApi.check();
-      setHealth(res.data || null);
-    } catch {
-      setHealthError(true);
-    }
-  }, []);
-
   useEffect(() => {
-    loadHealth();
     return () => {
       if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
     };
-  }, [loadHealth]);
+  }, []);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.allSettled([refreshProfile(), loadHealth()]);
+    await Promise.allSettled([refreshProfile()]);
     setRefreshing(false);
-  }, [refreshProfile, loadHealth]);
+  }, [refreshProfile]);
 
   const showScanFeedback = useCallback((message) => {
     setScanBanner(message);
@@ -96,53 +81,95 @@ export default function UserDashboardScreen() {
   }, []);
 
   const addBarcodeToCart = useCallback(
-    (rawCode) => {
+    async (rawCode) => {
       const code = String(rawCode || '').trim();
       if (!code) return;
 
       setCheckoutNotice('');
-      let addedName = `Item #${code.slice(-4)}`;
 
+      // Increment immediately if already in the current cart
+      const existingInCart = cart.find((item) => item.barcode === code);
+      if (existingInCart) {
+        setCart((prev) =>
+          prev.map((item) =>
+            item.barcode === code ? { ...item, qty: item.qty + 1 } : item
+          )
+        );
+        showScanFeedback(
+          t('pos.scannedBanner', { name: existingInCart.name, code })
+        );
+        return;
+      }
+
+      // Look up real product from MongoDB Inventory
+      try {
+        const res = await productApi.getByBarcode(code);
+        const found = res.data?.product;
+        if (found) {
+          setCart((prev) => {
+            const idx = prev.findIndex((item) => item.barcode === code);
+            if (idx !== -1) {
+              const updated = [...prev];
+              updated[idx] = { ...updated[idx], qty: updated[idx].qty + 1 };
+              return updated;
+            }
+            return [
+              {
+                productId: found._id,
+                barcode: code,
+                name: found.name,
+                unitPrice: Number(found.sellingPrice) || 0,
+                unit: found.unit || 'pcs',
+                qty: 1,
+              },
+              ...prev,
+            ];
+          });
+          showScanFeedback(t('pos.scannedBanner', { name: found.name, code }));
+          return;
+        }
+      } catch {
+        // Product not found in inventory — add editable fallback item so billing isn't blocked
+      }
+
+      const fallbackName = `Item #${code.slice(-4)}`;
       setCart((prev) => {
-        const existingIndex = prev.findIndex((item) => item.barcode === code);
-        if (existingIndex !== -1) {
+        const idx = prev.findIndex((item) => item.barcode === code);
+        if (idx !== -1) {
           const updated = [...prev];
-          addedName = updated[existingIndex].name;
-          updated[existingIndex] = {
-            ...updated[existingIndex],
-            qty: updated[existingIndex].qty + 1,
-          };
+          updated[idx] = { ...updated[idx], qty: updated[idx].qty + 1 };
           return updated;
         }
-
-        const newItem = {
-          barcode: code,
-          name: addedName,
-          unitPrice: 0,
-          qty: 1,
-        };
-        return [newItem, ...prev];
+        return [
+          {
+            barcode: code,
+            name: fallbackName,
+            unitPrice: 0,
+            qty: 1,
+          },
+          ...prev,
+        ];
       });
-
-      showScanFeedback(t('pos.scannedBanner', { name: addedName, code }));
+      showScanFeedback(t('pos.notInInventoryBanner', { code }));
     },
-    [showScanFeedback, t]
+    [cart, showScanFeedback, t]
   );
 
   const handleBarcodeScanned = useCallback(
-    ({ data }) => {
-      if (!scannerActive || !data) return;
+    ({ type, data }) => {
+      if (!scannerActive || !isValidProductBarcode(type, data)) return;
 
+      const code = String(data).trim();
       const now = Date.now();
       if (
-        lastScanRef.current.code === data &&
+        lastScanRef.current.code === code &&
         now - lastScanRef.current.at < SCAN_COOLDOWN_MS
       ) {
         return;
       }
 
-      lastScanRef.current = { code: data, at: now };
-      addBarcodeToCart(data);
+      lastScanRef.current = { code, at: now };
+      addBarcodeToCart(code);
     },
     [scannerActive, addBarcodeToCart]
   );
@@ -254,25 +281,31 @@ export default function UserDashboardScreen() {
             </TouchableOpacity>
           </View>
 
-          <View style={styles.healthRow}>
-            <View
-              style={[
-                styles.healthDot,
-                healthError
-                  ? { backgroundColor: '#FCA5A5' }
-                  : health?.dbConnected
-                    ? { backgroundColor: '#86EFAC' }
-                    : { backgroundColor: '#FDE68A' },
-              ]}
-            />
-            <Text style={styles.healthText}>
-              {healthError
-                ? t('dashboard.backendOffline')
-                : health?.dbConnected
-                  ? t('dashboard.backendConnected')
-                  : t('dashboard.checkingServer')}
-            </Text>
-          </View>
+          <TouchableOpacity
+            style={styles.printerRow}
+            onPress={() => setPrinterModalVisible(true)}
+            activeOpacity={0.8}
+          >
+            <View style={styles.printerStatusLeft}>
+              <View
+                style={[
+                  styles.printerDot,
+                  { backgroundColor: printerConnected ? '#86EFAC' : '#FDE68A' },
+                ]}
+              />
+              <Text style={styles.printerText}>
+                {printerConnected
+                  ? t('pos.printerConnected')
+                  : t('pos.printerDisconnected')}
+              </Text>
+            </View>
+            <View style={styles.printerActionPill}>
+              <Ionicons name="print-outline" size={12} color={COLORS.white} />
+              <Text style={styles.printerActionText}>
+                {printerConnected ? t('common.connected') : t('pos.printerConnectHint')}
+              </Text>
+            </View>
+          </TouchableOpacity>
         </View>
 
         <StatusBanner type="success" message={checkoutNotice} />
@@ -285,41 +318,6 @@ export default function UserDashboardScreen() {
                 <Ionicons name="barcode-outline" size={18} color={COLORS.primary} />
               </View>
               <Text style={styles.scannerTitle}>{t('pos.scannerTitle')}</Text>
-              <View
-                style={[
-                  styles.liveBadge,
-                  scannerActive && cameraGranted && !isWeb
-                    ? styles.liveBadgeActive
-                    : styles.liveBadgePaused,
-                ]}
-              >
-                <View
-                  style={[
-                    styles.liveDot,
-                    {
-                      backgroundColor:
-                        scannerActive && cameraGranted && !isWeb
-                          ? COLORS.accent
-                          : COLORS.textMuted,
-                    },
-                  ]}
-                />
-                <Text
-                  style={[
-                    styles.liveBadgeText,
-                    {
-                      color:
-                        scannerActive && cameraGranted && !isWeb
-                          ? COLORS.accentDark
-                          : COLORS.textSecondary,
-                    },
-                  ]}
-                >
-                  {scannerActive && cameraGranted && !isWeb
-                    ? t('pos.scannerLive')
-                    : t('pos.scannerPaused')}
-                </Text>
-              </View>
             </View>
 
             {!isWeb && cameraGranted ? (
@@ -572,7 +570,7 @@ export default function UserDashboardScreen() {
               </Text>
             </View>
             <Text style={styles.totalAmount} numberOfLines={1} adjustsFontSizeToFit>
-              {formatCurrency(grandTotal)}
+              {formatLKR(grandTotal)}
             </Text>
           </View>
 
@@ -663,14 +661,14 @@ export default function UserDashboardScreen() {
                     {item.qty}× {item.name}
                   </Text>
                   <Text style={styles.receiptAmount}>
-                    {formatCurrency(item.qty * item.unitPrice)}
+                    {formatLKR(item.qty * item.unitPrice)}
                   </Text>
                 </View>
               ))}
               <View style={styles.receiptTotalRow}>
                 <Text style={styles.receiptTotalLabel}>{t('pos.totalLabel')}</Text>
                 <Text style={styles.receiptTotalValue}>
-                  {formatCurrency(grandTotal)}
+                  {formatLKR(grandTotal)}
                 </Text>
               </View>
             </View>
@@ -687,7 +685,7 @@ export default function UserDashboardScreen() {
 
             <View style={styles.changeRow}>
               <Text style={styles.changeLabel}>{t('pos.changeLabel')}</Text>
-              <Text style={styles.changeValue}>{formatCurrency(changeAmount)}</Text>
+              <Text style={styles.changeValue}>{formatLKR(changeAmount)}</Text>
             </View>
 
             <AppButton
@@ -699,6 +697,54 @@ export default function UserDashboardScreen() {
             <AppButton
               title={t('pos.closeBtn')}
               onPress={() => setCheckoutVisible(false)}
+              variant="outline"
+            />
+          </View>
+        </View>
+      </Modal>
+
+      {/* Bluetooth Printer Modal */}
+      <Modal
+        visible={printerModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPrinterModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>{t('pos.printerModalTitle')}</Text>
+            <Text style={styles.modalSubtitle}>{t('pos.printerModalSub')}</Text>
+
+            <View style={styles.printerModalStatusBox}>
+              <Ionicons
+                name="bluetooth"
+                size={20}
+                color={printerConnected ? COLORS.accent : COLORS.primary}
+              />
+              <Text style={styles.printerModalStatusText}>
+                {printerConnected
+                  ? t('pos.printerStatusConnected')
+                  : t('pos.printerStatusDisconnected')}
+              </Text>
+            </View>
+
+            <AppButton
+              title={
+                printerConnected
+                  ? t('pos.printerDisconnectBtn')
+                  : t('pos.printerConnectBtn')
+              }
+              variant={printerConnected ? 'danger' : 'primary'}
+              icon={printerConnected ? 'unlink-outline' : 'bluetooth-outline'}
+              onPress={() => {
+                setPrinterConnected((prev) => !prev);
+                setPrinterModalVisible(false);
+              }}
+              style={styles.completeSaleBtn}
+            />
+            <AppButton
+              title={t('pos.closeBtn')}
+              onPress={() => setPrinterModalVisible(false)}
               variant="outline"
             />
           </View>
@@ -771,24 +817,45 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.white,
   },
-  healthRow: {
+  printerRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: 'rgba(255,255,255,0.16)',
+    gap: 8,
   },
-  healthDot: {
+  printerStatusLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  printerDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    marginRight: 8,
+    marginRight: 7,
   },
-  healthText: {
-    fontSize: 11.5,
+  printerText: {
+    fontSize: 12,
     color: COLORS.primaryLight,
-    fontWeight: '500',
+    fontWeight: '600',
+  },
+  printerActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  printerActionText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.white,
   },
 
   /* Scanner Card */
@@ -809,7 +876,7 @@ const styles = StyleSheet.create({
   scannerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
     flex: 1,
     marginRight: 8,
   },
@@ -825,29 +892,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
     color: COLORS.text,
-  },
-  liveBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  liveBadgeActive: {
-    backgroundColor: COLORS.accentSoft,
-  },
-  liveBadgePaused: {
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  liveBadgeText: {
-    fontSize: 10.5,
-    fontWeight: '700',
   },
   scannerControls: {
     flexDirection: 'row',
@@ -1390,5 +1434,23 @@ const styles = StyleSheet.create({
   },
   completeSaleBtn: {
     marginBottom: 10,
+  },
+  printerModalStatusBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: COLORS.primaryLight,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    marginBottom: 16,
+  },
+  printerModalStatusText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: COLORS.text,
   },
 });
