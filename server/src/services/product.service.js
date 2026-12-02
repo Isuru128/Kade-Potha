@@ -1,5 +1,6 @@
 import Product from '../models/Product.js';
 import ApiError from '../utils/ApiError.js';
+import { contributeToCatalog } from './catalog.service.js';
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -142,6 +143,14 @@ export const createProduct = async (ownerId, payload) => {
         : 5,
   });
 
+  // Share product name & barcode with the global catalog for all shop owners
+  void contributeToCatalog({
+    name: product.name,
+    barcode: product.barcode,
+    category: product.category,
+    unit: product.unit,
+  });
+
   return product;
 };
 
@@ -186,6 +195,14 @@ export const updateProduct = async (ownerId, productId, payload) => {
   }
 
   await product.save();
+
+  void contributeToCatalog({
+    name: product.name,
+    barcode: product.barcode,
+    category: product.category,
+    unit: product.unit,
+  });
+
   return product;
 };
 
