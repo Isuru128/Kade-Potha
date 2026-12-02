@@ -4,6 +4,7 @@ import authRoutes from './auth.routes.js';
 import productRoutes from './product.routes.js';
 import billRoutes from './bill.routes.js';
 import reportRoutes from './report.routes.js';
+import catalogRoutes from './catalog.routes.js';
 
 const router = Router();
 
@@ -12,5 +13,6 @@ router.use('/auth', authRoutes);
 router.use('/products', productRoutes);
 router.use('/bills', billRoutes);
 router.use('/reports', reportRoutes);
+router.use('/catalog', catalogRoutes);
 
 export default router;
