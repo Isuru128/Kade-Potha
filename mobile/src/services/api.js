@@ -219,4 +219,15 @@ export const reportApi = {
   },
 };
 
+export const catalogApi = {
+  search: async (params = {}) => {
+    const { data } = await api.get('/catalog', { params });
+    return data;
+  },
+  getByBarcode: async (barcode) => {
+    const { data } = await api.get(`/catalog/barcode/${encodeURIComponent(barcode)}`);
+    return data;
+  },
+};
+
 export default api;
