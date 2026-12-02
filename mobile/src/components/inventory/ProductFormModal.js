@@ -12,6 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 import { useLanguage } from '../../context/LanguageContext';
+import { catalogApi } from '../../services/api';
 import { formatLKR } from '../../utils/barcode';
 import AppInput from '../common/AppInput';
 import AppButton from '../common/AppButton';
@@ -32,7 +33,14 @@ const DEFAULT_CATEGORIES = [
 
 const DEFAULT_UNITS = ['pcs', 'kg', 'g', 'L', 'ml', 'pack', 'bottle', 'box'];
 
-const ProductFormModal = ({ visible, product, initialBarcode = '', onSave, onClose }) => {
+const ProductFormModal = ({
+  visible,
+  product,
+  initialBarcode = '',
+  initialCatalogItem = null,
+  onSave,
+  onClose,
+}) => {
   const { t } = useLanguage();
   const isEditing = Boolean(product?._id);
 
@@ -47,12 +55,19 @@ const ProductFormModal = ({ visible, product, initialBarcode = '', onSave, onClo
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [catalogBanner, setCatalogBanner] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
+
+  const [suggestions, setSuggestions] = useState([]);
+  const [suppressSuggest, setSuppressSuggest] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
     setError('');
+    setCatalogBanner('');
+    setSuggestions([]);
     if (product) {
+      setSuppressSuggest(true);
       setName(product.name || '');
       setBarcode(product.barcode || '');
       setCategory(product.category || 'General');
@@ -71,7 +86,21 @@ const ProductFormModal = ({ visible, product, initialBarcode = '', onSave, onClo
           ? String(product.lowStockThreshold)
           : '5'
       );
+    } else if (initialCatalogItem) {
+      setSuppressSuggest(true);
+      setName(initialCatalogItem.name || '');
+      setBarcode(initialCatalogItem.barcode || initialBarcode || '');
+      setCategory(initialCatalogItem.category || 'General');
+      setUnit(initialCatalogItem.unit || 'pcs');
+      setSellingPrice('');
+      setCostPrice('');
+      setStock('0');
+      setLowStockThreshold('5');
+      setCatalogBanner(
+        t('inventory.catalogMatchedBanner', { name: initialCatalogItem.name || '' })
+      );
     } else {
+      setSuppressSuggest(false);
       setName('');
       setBarcode(initialBarcode || '');
       setCategory('General');
@@ -81,7 +110,66 @@ const ProductFormModal = ({ visible, product, initialBarcode = '', onSave, onClo
       setStock('0');
       setLowStockThreshold('5');
     }
-  }, [visible, product, initialBarcode]);
+  }, [visible, product, initialBarcode, initialCatalogItem, t]);
+
+  // Live autocomplete from the shared 7,874-item Sri Lankan catalog
+  useEffect(() => {
+    if (!visible || isEditing || suppressSuggest) {
+      setSuggestions([]);
+      return undefined;
+    }
+
+    const trimmed = name.trim();
+    if (trimmed.length < 2) {
+      setSuggestions([]);
+      return undefined;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await catalogApi.search({ search: trimmed, limit: 6 });
+        if (!cancelled) {
+          setSuggestions(res?.data?.items || []);
+        }
+      } catch {
+        if (!cancelled) setSuggestions([]);
+      }
+    }, 240);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [name, visible, isEditing, suppressSuggest]);
+
+  const applyCatalogItem = (item) => {
+    setSuppressSuggest(true);
+    setSuggestions([]);
+    setName(item.name || '');
+    if (item.category) setCategory(item.category);
+    if (item.unit) setUnit(item.unit);
+    if (item.barcode && !barcode.trim()) {
+      setBarcode(item.barcode);
+    }
+    setCatalogBanner(t('inventory.catalogMatchedBanner', { name: item.name }));
+  };
+
+  const handleBarcodeScanned = async (scannedCode) => {
+    setBarcode(scannedCode);
+    setScannerOpen(false);
+
+    if (name.trim()) return;
+    try {
+      const res = await catalogApi.getByBarcode(scannedCode);
+      const match = res?.data?.item;
+      if (match) {
+        applyCatalogItem(match);
+      }
+    } catch {
+      // Ignore lookup failures — user can still enter product name manually
+    }
+  };
 
   const parsedSelling = Number.parseFloat(sellingPrice);
   const parsedCost = Number.parseFloat(costPrice) || 0;
@@ -157,15 +245,57 @@ const ProductFormModal = ({ visible, product, initialBarcode = '', onSave, onClo
             contentContainerStyle={styles.scrollContent}
           >
             <StatusBanner type="error" message={error} />
+            <StatusBanner type="success" message={catalogBanner} />
 
             <AppInput
               label={t('inventory.nameLabel')}
               value={name}
-              onChangeText={setName}
+              onChangeText={(text) => {
+                setSuppressSuggest(false);
+                setCatalogBanner('');
+                setName(text);
+              }}
               placeholder={t('inventory.namePlaceholder')}
               icon="pricetag-outline"
               autoCapitalize="words"
             />
+
+            {suggestions.length > 0 ? (
+              <View style={styles.suggestionsCard}>
+                <View style={styles.suggestionsHeader}>
+                  <Ionicons name="sparkles-outline" size={13} color={COLORS.primary} />
+                  <Text style={styles.suggestionsTitle}>
+                    {t('inventory.catalogSuggestionsTitle')}
+                  </Text>
+                </View>
+                {suggestions.map((item, idx) => (
+                  <TouchableOpacity
+                    key={String(item._id)}
+                    style={[
+                      styles.suggestionRow,
+                      idx < suggestions.length - 1 && styles.suggestionDivider,
+                    ]}
+                    onPress={() => applyCatalogItem(item)}
+                    activeOpacity={0.75}
+                  >
+                    <View style={styles.suggestionInfo}>
+                      <Text style={styles.suggestionName} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={styles.suggestionMeta}>
+                        {item.category} · {item.unit}
+                        {item.barcode ? ` · #${item.barcode}` : ''}
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name="arrow-up-circle-outline"
+                      size={18}
+                      color={COLORS.accent}
+                    />
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : null}
 
             <View style={styles.barcodeRow}>
               <View style={styles.barcodeInputCol}>
@@ -328,10 +458,7 @@ const ProductFormModal = ({ visible, product, initialBarcode = '', onSave, onClo
         <BarcodeScannerModal
           visible={scannerOpen}
           onClose={() => setScannerOpen(false)}
-          onScanned={(scannedCode) => {
-            setBarcode(scannedCode);
-            setScannerOpen(false);
-          }}
+          onScanned={handleBarcodeScanned}
         />
       </KeyboardAvoidingView>
     </Modal>
@@ -377,6 +504,57 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 20,
     paddingBottom: 32,
+  },
+  suggestionsCard: {
+    backgroundColor: COLORS.background,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    marginTop: -6,
+    marginBottom: 14,
+    overflow: 'hidden',
+  },
+  suggestionsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    backgroundColor: COLORS.primarySoft,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  suggestionsTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.primaryDark,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  suggestionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+  },
+  suggestionDivider: {
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  suggestionInfo: {
+    flex: 1,
+  },
+  suggestionName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  suggestionMeta: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 1,
   },
   barcodeRow: {
     flexDirection: 'row',
