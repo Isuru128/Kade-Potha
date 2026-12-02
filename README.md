@@ -137,7 +137,7 @@ The API will run at `http://localhost:5000` (health check: `GET /api/v1/health`)
 | --- | --- | --- | --- |
 | `GET` | `/` | Public | Basic API status & MongoDB connection state |
 | `GET` | `/api/v1/health` | Public | Health check (`status`, `app`, `dbConnected`) |
-| `POST` | `/api/v1/auth/register` | Public | Register a shop owner (`name`, `email` or 10-digit `phone`, `password`, optional `shopName`, `shopAddress`) |
+| `POST` | `/api/v1/auth/register` | Public | Register a shop owner (`name`, `email` or 10-digit `phone`, `password`) |
 | `POST` | `/api/v1/auth/login` | Public | Login using email or 10-digit phone number + password (returns JWT) |
 | `POST` | `/api/v1/auth/google` | Public | Sign in or register using a verified Google `idToken` / `accessToken` |
 | `POST` | `/api/v1/auth/google/drive/connect` | Bearer JWT | Grant & verify Google Drive backup permission on the user's existing email |
@@ -148,8 +148,22 @@ The API will run at `http://localhost:5000` (health check: `GET /api/v1/health`)
 | `PUT` | `/api/v1/auth/me` | Bearer JWT | Update owner name, email, phone, `shopName`, `shopAddress` |
 | `PUT` | `/api/v1/auth/change-password` | Bearer JWT | Change account password |
 | `GET` | `/api/v1/admin/stats` | Admin JWT | Get `totalUsers` and `totalShops` counts |
-
-> **Planned Module Routes:** `/api/v1/products` (inventory & barcode lookup), `/api/v1/bills` (billing & sales), and `/api/v1/reports`.
+| `GET` | `/api/v1/products` | Bearer JWT | List shop inventory with search, category/stock filters, and summary stats |
+| `GET` | `/api/v1/products/barcode/:barcode` | Bearer JWT | Look up a shop product by 1D barcode for POS billing |
+| `POST` | `/api/v1/products` | Bearer JWT | Add a new product (`name`, `sellingPrice`, optional `barcode`, `category`, `unit`, `costPrice`, `stock`, `lowStockThreshold`) |
+| `PUT` | `/api/v1/products/:id` | Bearer JWT | Update product details |
+| `PATCH` | `/api/v1/products/:id/stock` | Bearer JWT | Quick stock adjustment (`adjustment` or `stock`) |
+| `DELETE` | `/api/v1/products/:id` | Bearer JWT | Delete a product from inventory |
+| `GET` | `/api/v1/bills` | Bearer JWT | List sales/bills with period (`today`, `week`, `month`, `all`), search, payment filters & summary |
+| `GET` | `/api/v1/bills/:id` | Bearer JWT | Fetch single bill receipt details |
+| `POST` | `/api/v1/bills` | Bearer JWT | Create a sale/bill, snapshot costs & profit, and deduct inventory stock |
+| `PATCH` | `/api/v1/bills/:id/void` | Bearer JWT | Void a bill and restore sold quantities back to inventory |
+| `DELETE` | `/api/v1/bills/:id` | Bearer JWT | Delete a bill (restoring stock if not already voided) |
+| `GET` | `/api/v1/reports/overview` | Bearer JWT | Fetch shop financial summary, sales/profit trend, payment breakdown, top products & inventory valuation |
+| `GET` | `/api/v1/reports/top-products` | Bearer JWT | Fetch top-selling products ranked by revenue & profit (`period`, `limit`) |
+| `GET` | `/api/v1/reports/inventory` | Bearer JWT | Fetch inventory retail/cost valuation, potential profit, and low/out-of-stock reorder alerts |
+| `GET` | `/api/v1/catalog` | Bearer JWT | Search and browse the shared 7,874-item Sri Lankan product catalog (`search`, `category`, `page`, `limit`) |
+| `GET` | `/api/v1/catalog/barcode/:barcode` | Bearer JWT | Look up a shared catalog product by barcode for auto-fill across all shops |
 
 ---
 

@@ -72,3 +72,15 @@ export const validateChangePassword = (req, _res, next) => {
 
   next();
 };
+
+export const validateGoogleDriveConnect = (req, _res, next) => {
+  const { accessToken, code } = req.body || {};
+
+  if (!accessToken && !code) {
+    return next(
+      new ApiError(400, 'Google Drive accessToken or authorization code is required')
+    );
+  }
+
+  next();
+};
