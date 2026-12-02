@@ -1,0 +1,32 @@
+[
+  {
+    "id": "0001",
+    "name": "Maliban Gold Marie Biscuit 80g",
+    "barcode": "4791034000017",
+    "category": "Snacks"
+  },
+  {
+    "id": "0002",
+    "name": "Ambewela UHT Fresh Milk 1L",
+    "barcode": "4792015000026",
+    "category": "Dairy"
+  },
+  {
+    "id": "0003",
+    "name": "Munchee Super Cream Cracker 190g",
+    "barcode": "4791042000030",
+    "category": "Snacks"
+  },
+  {
+    "id": "0004",
+    "name": "Elephant House Ginger Beer 500ml",
+    "barcode": "4791011000047",
+    "category": "Beverages"
+  },
+  {
+    "id": "0005",
+    "name": "Wijaya Chilli Powder 100g",
+    "barcode": "4792038000058",
+    "category": "Grocery"
+  }
+]
