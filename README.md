@@ -162,6 +162,8 @@ The API will run at `http://localhost:5000` (health check: `GET /api/v1/health`)
 | `GET` | `/api/v1/reports/overview` | Bearer JWT | Fetch shop financial summary, sales/profit trend, payment breakdown, top products & inventory valuation |
 | `GET` | `/api/v1/reports/top-products` | Bearer JWT | Fetch top-selling products ranked by revenue & profit (`period`, `limit`) |
 | `GET` | `/api/v1/reports/inventory` | Bearer JWT | Fetch inventory retail/cost valuation, potential profit, and low/out-of-stock reorder alerts |
+| `GET` | `/api/v1/catalog` | Bearer JWT | Search and browse the shared 7,874-item Sri Lankan product catalog (`search`, `category`, `page`, `limit`) |
+| `GET` | `/api/v1/catalog/barcode/:barcode` | Bearer JWT | Look up a shared catalog product by barcode for auto-fill across all shops |
 
 ---
 
