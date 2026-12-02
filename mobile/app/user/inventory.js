@@ -23,6 +23,7 @@ import AppButton from '../../src/components/common/AppButton';
 import StatusBanner from '../../src/components/common/StatusBanner';
 import ProductFormModal from '../../src/components/inventory/ProductFormModal';
 import BarcodeScannerModal from '../../src/components/inventory/BarcodeScannerModal';
+import CatalogBrowserModal from '../../src/components/inventory/CatalogBrowserModal';
 import { COLORS } from '../../src/theme/colors';
 
 const STOCK_FILTERS = [
@@ -56,6 +57,8 @@ export default function InventoryScreen() {
   const [formVisible, setFormVisible] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [prefillBarcode, setPrefillBarcode] = useState('');
+  const [prefillCatalogItem, setPrefillCatalogItem] = useState(null);
+  const [catalogVisible, setCatalogVisible] = useState(false);
   const [searchScannerOpen, setSearchScannerOpen] = useState(false);
 
   const [deletingProduct, setDeletingProduct] = useState(null);
@@ -107,16 +110,23 @@ export default function InventoryScreen() {
     fetchInventory({ silent: true });
   }, [fetchInventory]);
 
-  const openAddModal = (barcodeValue = '') => {
+  const openAddModal = (barcodeValue = '', catalogItem = null) => {
     setEditingProduct(null);
     setPrefillBarcode(barcodeValue);
+    setPrefillCatalogItem(catalogItem);
     setFormVisible(true);
   };
 
   const openEditModal = (product) => {
     setPrefillBarcode('');
+    setPrefillCatalogItem(null);
     setEditingProduct(product);
     setFormVisible(true);
+  };
+
+  const handleSelectFromCatalog = (catalogItem) => {
+    setCatalogVisible(false);
+    openAddModal(catalogItem?.barcode || '', catalogItem);
   };
 
   const handleSaveProduct = async (payload, productId) => {
@@ -280,14 +290,26 @@ export default function InventoryScreen() {
         title={t('dashboard.modules.inventoryTitle')}
         subtitle={t('dashboard.modules.inventorySubtitle')}
         rightElement={
-          <TouchableOpacity
-            style={styles.headerAddBtn}
-            onPress={() => openAddModal('')}
-            activeOpacity={0.85}
-          >
-            <Ionicons name="add" size={18} color={COLORS.white} />
-            <Text style={styles.headerAddText}>{t('inventory.addProductBtn')}</Text>
-          </TouchableOpacity>
+          <View style={styles.headerActions}>
+            <TouchableOpacity
+              style={styles.headerCatalogBtn}
+              onPress={() => setCatalogVisible(true)}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="library-outline" size={16} color={COLORS.primary} />
+              <Text style={styles.headerCatalogText}>
+                {t('inventory.catalogBtn')}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.headerAddBtn}
+              onPress={() => openAddModal('')}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="add" size={18} color={COLORS.white} />
+              <Text style={styles.headerAddText}>{t('inventory.addProductBtn')}</Text>
+            </TouchableOpacity>
+          </View>
         }
       />
 
@@ -455,8 +477,18 @@ export default function InventoryScreen() {
         visible={formVisible}
         product={editingProduct}
         initialBarcode={prefillBarcode}
+        initialCatalogItem={prefillCatalogItem}
         onSave={handleSaveProduct}
-        onClose={() => setFormVisible(false)}
+        onClose={() => {
+          setFormVisible(false);
+          setPrefillCatalogItem(null);
+        }}
+      />
+
+      <CatalogBrowserModal
+        visible={catalogVisible}
+        onSelect={handleSelectFromCatalog}
+        onClose={() => setCatalogVisible(false)}
       />
 
       <BarcodeScannerModal
@@ -513,6 +545,27 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: COLORS.background,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerCatalogBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 11,
+  },
+  headerCatalogText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.primary,
   },
   headerAddBtn: {
     flexDirection: 'row',
