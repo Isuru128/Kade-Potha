@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Keyboard,
   Modal,
   Platform,
   RefreshControl,
@@ -27,9 +28,10 @@ import AppButton from '../../src/components/common/AppButton';
 import BottomNav from '../../src/components/common/BottomNav';
 import GoogleDriveBackupModal from '../../src/components/common/GoogleDriveBackupModal';
 import StatusBanner from '../../src/components/common/StatusBanner';
+import QuantityKeypadModal from '../../src/components/pos/QuantityKeypadModal';
 import { COLORS } from '../../src/theme/colors';
 
-const SCAN_COOLDOWN_MS = 1400;
+const SCAN_COOLDOWN_MS = 3000;
 
 const PAYMENT_OPTIONS = [
   { key: 'cash', labelKey: 'sales.payCash' },
@@ -50,6 +52,8 @@ export default function UserDashboardScreen() {
   const [cameraError, setCameraError] = useState('');
   const [manualCode, setManualCode] = useState('');
   const [scanBanner, setScanBanner] = useState('');
+  const [scanCooldownSec, setScanCooldownSec] = useState(0);
+  const [pendingQtyItem, setPendingQtyItem] = useState(null);
   const [cart, setCart] = useState([]);
 
   const [editingItem, setEditingItem] = useState(null);
@@ -69,12 +73,15 @@ export default function UserDashboardScreen() {
   const [printerConnected, setPrinterConnected] = useState(false);
   const [printerModalVisible, setPrinterModalVisible] = useState(false);
 
-  const lastScanRef = useRef({ code: '', at: 0 });
+  const scanLockUntilRef = useRef(0);
+  const lookingUpScanRef = useRef(false);
   const scanTimerRef = useRef(null);
+  const cooldownIntervalRef = useRef(null);
 
   useEffect(() => {
     return () => {
       if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+      if (cooldownIntervalRef.current) clearInterval(cooldownIntervalRef.current);
     };
   }, []);
 
@@ -89,106 +96,164 @@ export default function UserDashboardScreen() {
     if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
     scanTimerRef.current = setTimeout(() => {
       setScanBanner('');
-    }, 2600);
+    }, SCAN_COOLDOWN_MS);
+  }, []);
+
+  const startScanCooldown = useCallback(() => {
+    const unlockAt = Date.now() + SCAN_COOLDOWN_MS;
+    scanLockUntilRef.current = unlockAt;
+    setScanCooldownSec(Math.ceil(SCAN_COOLDOWN_MS / 1000));
+
+    if (cooldownIntervalRef.current) clearInterval(cooldownIntervalRef.current);
+    cooldownIntervalRef.current = setInterval(() => {
+      const remainingMs = unlockAt - Date.now();
+      if (remainingMs <= 0) {
+        clearInterval(cooldownIntervalRef.current);
+        cooldownIntervalRef.current = null;
+        scanLockUntilRef.current = 0;
+        setScanCooldownSec(0);
+      } else {
+        setScanCooldownSec(Math.ceil(remainingMs / 1000));
+      }
+    }, 250);
   }, []);
 
   const addBarcodeToCart = useCallback(
-    async (rawCode) => {
+    async (rawCode, { fromCamera = false } = {}) => {
       const code = String(rawCode || '').trim();
-      if (!code) return;
+      if (!code || lookingUpScanRef.current) return;
 
+      lookingUpScanRef.current = true;
       setCheckoutNotice('');
 
-      // Increment immediately if already in the current cart
-      const existingInCart = cart.find((item) => item.barcode === code);
-      if (existingInCart) {
-        setCart((prev) =>
-          prev.map((item) =>
-            item.barcode === code ? { ...item, qty: item.qty + 1 } : item
-          )
-        );
-        showScanFeedback(
-          t('pos.scannedBanner', { name: existingInCart.name, code })
-        );
-        return;
-      }
-
-      // Look up real product from MongoDB Inventory
       try {
-        const res = await productApi.getByBarcode(code);
-        const found = res.data?.product;
-        if (found) {
-          setCart((prev) => {
-            const idx = prev.findIndex((item) => item.barcode === code);
-            if (idx !== -1) {
-              const updated = [...prev];
-              updated[idx] = { ...updated[idx], qty: updated[idx].qty + 1 };
-              return updated;
-            }
-            return [
-              {
-                productId: found._id,
-                barcode: code,
-                name: found.name,
-                unitPrice: Number(found.sellingPrice) || 0,
-                unit: found.unit || 'pcs',
-                qty: 1,
-              },
-              ...prev,
-            ];
+        // If already in the current cart, pop up quantity keypad immediately
+        const existingInCart = cart.find((item) => item.barcode === code);
+        if (existingInCart) {
+          Keyboard.dismiss();
+          setPendingQtyItem({
+            productId: existingInCart.productId,
+            barcode: code,
+            name: existingInCart.name,
+            unitPrice: Number(existingInCart.unitPrice) || 0,
+            unit: existingInCart.unit || 'pcs',
+            fromCamera,
           });
-          showScanFeedback(t('pos.scannedBanner', { name: found.name, code }));
           return;
         }
-      } catch {
-        // Product not found in inventory — add editable fallback item so billing isn't blocked
-      }
 
-      const fallbackName = `Item #${code.slice(-4)}`;
+        // Look up real product from MongoDB Inventory
+        try {
+          const res = await productApi.getByBarcode(code);
+          const found = res.data?.product;
+          if (found) {
+            Keyboard.dismiss();
+            setPendingQtyItem({
+              productId: found._id,
+              barcode: code,
+              name: found.name,
+              unitPrice: Number(found.sellingPrice) || 0,
+              unit: found.unit || 'pcs',
+              fromCamera,
+            });
+            return;
+          }
+        } catch {
+          // Product not found in inventory — add editable fallback item so billing isn't blocked
+        }
+
+        const fallbackName = `Item #${code.slice(-4)}`;
+        setCart((prev) => {
+          const idx = prev.findIndex((item) => item.barcode === code);
+          if (idx !== -1) {
+            const updated = [...prev];
+            updated[idx] = { ...updated[idx], qty: updated[idx].qty + 1 };
+            return updated;
+          }
+          return [
+            {
+              barcode: code,
+              name: fallbackName,
+              unitPrice: 0,
+              qty: 1,
+            },
+            ...prev,
+          ];
+        });
+        showScanFeedback(t('pos.notInInventoryBanner', { code }));
+        if (fromCamera) startScanCooldown();
+      } finally {
+        lookingUpScanRef.current = false;
+      }
+    },
+    [cart, showScanFeedback, startScanCooldown, t]
+  );
+
+  const handleConfirmQuantity = useCallback(
+    (qty) => {
+      if (!pendingQtyItem || qty <= 0) return;
+
+      const { productId, barcode, name, unitPrice, unit, fromCamera } =
+        pendingQtyItem;
+
       setCart((prev) => {
-        const idx = prev.findIndex((item) => item.barcode === code);
+        const idx = prev.findIndex((item) => item.barcode === barcode);
         if (idx !== -1) {
           const updated = [...prev];
-          updated[idx] = { ...updated[idx], qty: updated[idx].qty + 1 };
+          updated[idx] = { ...updated[idx], qty: updated[idx].qty + qty };
           return updated;
         }
         return [
           {
-            barcode: code,
-            name: fallbackName,
-            unitPrice: 0,
-            qty: 1,
+            productId,
+            barcode,
+            name,
+            unitPrice,
+            unit: unit || 'pcs',
+            qty,
           },
           ...prev,
         ];
       });
-      showScanFeedback(t('pos.notInInventoryBanner', { code }));
+
+      showScanFeedback(t('pos.scannedBannerQty', { name, qty }));
+      setPendingQtyItem(null);
+      if (fromCamera) startScanCooldown();
     },
-    [cart, showScanFeedback, t]
+    [pendingQtyItem, showScanFeedback, startScanCooldown, t]
   );
+
+  const handleCloseQuantityModal = useCallback(() => {
+    const shouldCooldown = Boolean(pendingQtyItem?.fromCamera);
+    setPendingQtyItem(null);
+    if (shouldCooldown) startScanCooldown();
+  }, [pendingQtyItem, startScanCooldown]);
 
   const handleBarcodeScanned = useCallback(
     ({ type, data }) => {
-      if (!scannerActive || !isValidProductBarcode(type, data)) return;
-
-      const code = String(data).trim();
-      const now = Date.now();
       if (
-        lastScanRef.current.code === code &&
-        now - lastScanRef.current.at < SCAN_COOLDOWN_MS
+        !scannerActive ||
+        pendingQtyItem ||
+        lookingUpScanRef.current ||
+        !isValidProductBarcode(type, data)
       ) {
         return;
       }
 
-      lastScanRef.current = { code, at: now };
-      addBarcodeToCart(code);
+      const now = Date.now();
+      if (now < scanLockUntilRef.current) {
+        return;
+      }
+
+      const code = String(data).trim();
+      addBarcodeToCart(code, { fromCamera: true });
     },
-    [scannerActive, addBarcodeToCart]
+    [scannerActive, pendingQtyItem, addBarcodeToCart]
   );
 
   const handleManualAdd = () => {
     if (!manualCode.trim()) return;
-    addBarcodeToCart(manualCode);
+    addBarcodeToCart(manualCode, { fromCamera: false });
     setManualCode('');
   };
 
@@ -449,21 +514,38 @@ export default function UserDashboardScreen() {
                   facing={facing}
                   enableTorch={facing === 'back' && torchOn}
                   barcodeScannerSettings={{ barcodeTypes: BARCODE_TYPES }}
-                  onBarcodeScanned={scannerActive ? handleBarcodeScanned : undefined}
+                  onBarcodeScanned={
+                    scannerActive && scanCooldownSec === 0 && !pendingQtyItem
+                      ? handleBarcodeScanned
+                      : undefined
+                  }
                   onMountError={(e) =>
                     setCameraError(e?.message || 'Camera preview failed to start.')
                   }
                 />
                 {scannerActive ? (
-                  <View style={styles.scanOverlay} pointerEvents="none">
-                    <View style={styles.reticle}>
-                      <View style={[styles.corner, styles.cornerTL]} />
-                      <View style={[styles.corner, styles.cornerTR]} />
-                      <View style={[styles.corner, styles.cornerBL]} />
-                      <View style={[styles.corner, styles.cornerBR]} />
-                      <View style={styles.laserLine} />
+                  scanCooldownSec > 0 ? (
+                    <View style={styles.cooldownOverlay} pointerEvents="none">
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={28}
+                        color={COLORS.accentBorder}
+                      />
+                      <Text style={styles.cooldownText}>
+                        {t('pos.scannerCooldown', { seconds: scanCooldownSec })}
+                      </Text>
                     </View>
-                  </View>
+                  ) : (
+                    <View style={styles.scanOverlay} pointerEvents="none">
+                      <View style={styles.reticle}>
+                        <View style={[styles.corner, styles.cornerTL]} />
+                        <View style={[styles.corner, styles.cornerTR]} />
+                        <View style={[styles.corner, styles.cornerBL]} />
+                        <View style={[styles.corner, styles.cornerBR]} />
+                        <View style={styles.laserLine} />
+                      </View>
+                    </View>
+                  )
                 ) : (
                   <TouchableOpacity
                     style={styles.pausedOverlay}
@@ -876,6 +958,13 @@ export default function UserDashboardScreen() {
         </View>
       </Modal>
 
+      <QuantityKeypadModal
+        visible={Boolean(pendingQtyItem)}
+        item={pendingQtyItem}
+        onConfirm={handleConfirmQuantity}
+        onClose={handleCloseQuantityModal}
+      />
+
       <GoogleDriveBackupModal visible={shouldPromptDriveBackup} />
       <BottomNav activeTab="pos" />
     </SafeAreaView>
@@ -1038,7 +1127,7 @@ const styles = StyleSheet.create({
   },
   cameraBox: {
     width: '100%',
-    height: 210,
+    height: 156,
     borderRadius: 14,
     overflow: 'hidden',
     backgroundColor: COLORS.primarySoft,
@@ -1106,15 +1195,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   reticle: {
-    width: '68%',
-    height: 112,
+    width: '70%',
+    height: 74,
     position: 'relative',
     justifyContent: 'center',
   },
   corner: {
     position: 'absolute',
-    width: 22,
-    height: 22,
+    width: 18,
+    height: 18,
     borderColor: COLORS.accent,
   },
   cornerTL: {
@@ -1164,6 +1253,23 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   pausedText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  cooldownOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 10,
+    backgroundColor: 'rgba(11, 30, 69, 0.64)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  cooldownText: {
     fontSize: 13,
     fontWeight: '700',
     color: COLORS.white,
