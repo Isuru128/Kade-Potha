@@ -227,7 +227,7 @@ const styles = StyleSheet.create({
   },
   cameraBox: {
     width: '100%',
-    height: 230,
+    height: 165,
     borderRadius: 14,
     overflow: 'hidden',
     backgroundColor: COLORS.primarySoft,
@@ -260,15 +260,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   reticle: {
-    width: '72%',
-    height: 118,
+    width: '74%',
+    height: 78,
     position: 'relative',
     justifyContent: 'center',
   },
   corner: {
     position: 'absolute',
-    width: 22,
-    height: 22,
+    width: 18,
+    height: 18,
     borderColor: COLORS.accent,
   },
   cornerTL: {
