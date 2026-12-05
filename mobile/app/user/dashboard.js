@@ -18,20 +18,24 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 
 import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
+import { usePrinter } from '../../src/context/PrinterContext';
 import { billApi, productApi } from '../../src/services/api';
 import {
   BARCODE_TYPES,
   formatLKR,
   isValidProductBarcode,
 } from '../../src/utils/barcode';
+import { playScanBeep, preloadScanBeep } from '../../src/utils/sound';
 import AppButton from '../../src/components/common/AppButton';
 import BottomNav from '../../src/components/common/BottomNav';
 import GoogleDriveBackupModal from '../../src/components/common/GoogleDriveBackupModal';
 import StatusBanner from '../../src/components/common/StatusBanner';
 import QuantityKeypadModal from '../../src/components/pos/QuantityKeypadModal';
+import CashKeypadModal from '../../src/components/pos/CashKeypadModal';
 import { COLORS } from '../../src/theme/colors';
 
-const SCAN_COOLDOWN_MS = 3000;
+const SCAN_TOAST_MS = 2600;
+const UNFOUND_DEBOUNCE_MS = 1200;
 
 const PAYMENT_OPTIONS = [
   { key: 'cash', labelKey: 'sales.payCash' },
@@ -44,6 +48,21 @@ export default function UserDashboardScreen() {
   const router = useRouter();
   const { user, refreshProfile, shouldPromptDriveBackup } = useAuth();
   const { t } = useLanguage();
+  const {
+    connectedPrinter,
+    isConnected: printerConnected,
+    pairedDevices,
+    scanning: printerScanning,
+    connecting: printerBusy,
+    printing: printerPrinting,
+    nativeBluetoothSupported,
+    refreshDevices,
+    connectPrinter,
+    connectRawBtBridge,
+    disconnectPrinter,
+    printReceipt,
+    printTest,
+  } = usePrinter();
 
   const [permission, requestPermission] = useCameraPermissions();
   const [scannerActive, setScannerActive] = useState(true);
@@ -52,7 +71,6 @@ export default function UserDashboardScreen() {
   const [cameraError, setCameraError] = useState('');
   const [manualCode, setManualCode] = useState('');
   const [scanBanner, setScanBanner] = useState('');
-  const [scanCooldownSec, setScanCooldownSec] = useState(0);
   const [pendingQtyItem, setPendingQtyItem] = useState(null);
   const [cart, setCart] = useState([]);
 
@@ -61,27 +79,27 @@ export default function UserDashboardScreen() {
   const [editPrice, setEditPrice] = useState('');
 
   const [checkoutVisible, setCheckoutVisible] = useState(false);
+  const [activeKeypad, setActiveKeypad] = useState(null);
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [discountInput, setDiscountInput] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [cashReceived, setCashReceived] = useState('');
   const [checkoutSaving, setCheckoutSaving] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
-  const [checkoutNotice, setCheckoutNotice] = useState('');
+  const [checkoutNotice, setCheckoutNotice] = useState({ type: 'success', message: '' });
 
   const [refreshing, setRefreshing] = useState(false);
-  const [printerConnected, setPrinterConnected] = useState(false);
   const [printerModalVisible, setPrinterModalVisible] = useState(false);
+  const [printerNotice, setPrinterNotice] = useState({ type: '', message: '' });
 
-  const scanLockUntilRef = useRef(0);
+  const lastUnfoundScanRef = useRef({ code: '', at: 0 });
   const lookingUpScanRef = useRef(false);
   const scanTimerRef = useRef(null);
-  const cooldownIntervalRef = useRef(null);
 
   useEffect(() => {
+    preloadScanBeep();
     return () => {
       if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
-      if (cooldownIntervalRef.current) clearInterval(cooldownIntervalRef.current);
     };
   }, []);
 
@@ -96,35 +114,16 @@ export default function UserDashboardScreen() {
     if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
     scanTimerRef.current = setTimeout(() => {
       setScanBanner('');
-    }, SCAN_COOLDOWN_MS);
-  }, []);
-
-  const startScanCooldown = useCallback(() => {
-    const unlockAt = Date.now() + SCAN_COOLDOWN_MS;
-    scanLockUntilRef.current = unlockAt;
-    setScanCooldownSec(Math.ceil(SCAN_COOLDOWN_MS / 1000));
-
-    if (cooldownIntervalRef.current) clearInterval(cooldownIntervalRef.current);
-    cooldownIntervalRef.current = setInterval(() => {
-      const remainingMs = unlockAt - Date.now();
-      if (remainingMs <= 0) {
-        clearInterval(cooldownIntervalRef.current);
-        cooldownIntervalRef.current = null;
-        scanLockUntilRef.current = 0;
-        setScanCooldownSec(0);
-      } else {
-        setScanCooldownSec(Math.ceil(remainingMs / 1000));
-      }
-    }, 250);
+    }, SCAN_TOAST_MS);
   }, []);
 
   const addBarcodeToCart = useCallback(
-    async (rawCode, { fromCamera = false } = {}) => {
+    async (rawCode) => {
       const code = String(rawCode || '').trim();
       if (!code || lookingUpScanRef.current) return;
 
       lookingUpScanRef.current = true;
-      setCheckoutNotice('');
+      setCheckoutNotice({ type: 'success', message: '' });
 
       try {
         // If already in the current cart, pop up quantity keypad immediately
@@ -137,7 +136,6 @@ export default function UserDashboardScreen() {
             name: existingInCart.name,
             unitPrice: Number(existingInCart.unitPrice) || 0,
             unit: existingInCart.unit || 'pcs',
-            fromCamera,
           });
           return;
         }
@@ -154,7 +152,6 @@ export default function UserDashboardScreen() {
               name: found.name,
               unitPrice: Number(found.sellingPrice) || 0,
               unit: found.unit || 'pcs',
-              fromCamera,
             });
             return;
           }
@@ -180,21 +177,20 @@ export default function UserDashboardScreen() {
             ...prev,
           ];
         });
+        lastUnfoundScanRef.current = { code, at: Date.now() };
         showScanFeedback(t('pos.notInInventoryBanner', { code }));
-        if (fromCamera) startScanCooldown();
       } finally {
         lookingUpScanRef.current = false;
       }
     },
-    [cart, showScanFeedback, startScanCooldown, t]
+    [cart, showScanFeedback, t]
   );
 
   const handleConfirmQuantity = useCallback(
     (qty) => {
       if (!pendingQtyItem || qty <= 0) return;
 
-      const { productId, barcode, name, unitPrice, unit, fromCamera } =
-        pendingQtyItem;
+      const { productId, barcode, name, unitPrice, unit } = pendingQtyItem;
 
       setCart((prev) => {
         const idx = prev.findIndex((item) => item.barcode === barcode);
@@ -218,16 +214,13 @@ export default function UserDashboardScreen() {
 
       showScanFeedback(t('pos.scannedBannerQty', { name, qty }));
       setPendingQtyItem(null);
-      if (fromCamera) startScanCooldown();
     },
-    [pendingQtyItem, showScanFeedback, startScanCooldown, t]
+    [pendingQtyItem, showScanFeedback, t]
   );
 
   const handleCloseQuantityModal = useCallback(() => {
-    const shouldCooldown = Boolean(pendingQtyItem?.fromCamera);
     setPendingQtyItem(null);
-    if (shouldCooldown) startScanCooldown();
-  }, [pendingQtyItem, startScanCooldown]);
+  }, []);
 
   const handleBarcodeScanned = useCallback(
     ({ type, data }) => {
@@ -240,20 +233,24 @@ export default function UserDashboardScreen() {
         return;
       }
 
+      const code = String(data).trim();
       const now = Date.now();
-      if (now < scanLockUntilRef.current) {
+      if (
+        lastUnfoundScanRef.current.code === code &&
+        now - lastUnfoundScanRef.current.at < UNFOUND_DEBOUNCE_MS
+      ) {
         return;
       }
 
-      const code = String(data).trim();
-      addBarcodeToCart(code, { fromCamera: true });
+      void playScanBeep();
+      addBarcodeToCart(code);
     },
     [scannerActive, pendingQtyItem, addBarcodeToCart]
   );
 
   const handleManualAdd = () => {
     if (!manualCode.trim()) return;
-    addBarcodeToCart(manualCode, { fromCamera: false });
+    addBarcodeToCart(manualCode);
     setManualCode('');
   };
 
@@ -333,17 +330,64 @@ export default function UserDashboardScreen() {
       });
 
       const savedBill = res.data?.bill;
+      const billNumber = savedBill?.billNumber || '';
+      const billPayloadForPrint = savedBill || {
+        billNumber,
+        items: cart.map((item) => ({
+          name: item.name,
+          qty: item.qty,
+          unitPrice: item.unitPrice,
+          lineTotal: item.qty * item.unitPrice,
+        })),
+        subtotal: grandTotal,
+        discount: discountAmount,
+        total: finalTotal,
+        paymentMethod,
+        cashReceived: paymentMethod === 'cash' ? cashNumber || finalTotal : finalTotal,
+        change: changeAmount,
+        customerName: customerName.trim(),
+        createdAt: new Date().toISOString(),
+      };
+
+      setActiveKeypad(null);
       setCheckoutVisible(false);
       setCashReceived('');
       setDiscountInput('');
       setCustomerName('');
       setPaymentMethod('cash');
       setCart([]);
-      setCheckoutNotice(
-        savedBill?.billNumber
-          ? t('sales.billSavedMsg', { billNumber: savedBill.billNumber })
-          : t('pos.saleCompletedMsg')
-      );
+
+      if (printerConnected) {
+        try {
+          const printRes = await printReceipt(billPayloadForPrint, user);
+          if (printRes?.printed) {
+            setCheckoutNotice({
+              type: 'success',
+              message: t('pos.billSavedAndPrinted', { billNumber }),
+            });
+          } else {
+            setCheckoutNotice({
+              type: 'info',
+              message: t('pos.billSavedNoPrinter', { billNumber }),
+            });
+          }
+        } catch (printErr) {
+          setCheckoutNotice({
+            type: 'error',
+            message: t('pos.billSavedPrintFailed', {
+              billNumber,
+              reason: printErr.message || 'Printer error',
+            }),
+          });
+        }
+      } else {
+        setCheckoutNotice({
+          type: 'info',
+          message: billNumber
+            ? t('pos.billSavedNoPrinter', { billNumber })
+            : t('pos.saleCompletedMsg'),
+        });
+      }
     } catch (err) {
       setCheckoutError(err.message || t('sales.billSaveFailed'));
     } finally {
@@ -399,7 +443,15 @@ export default function UserDashboardScreen() {
 
           <TouchableOpacity
             style={styles.printerRow}
-            onPress={() => setPrinterModalVisible(true)}
+            onPress={() => {
+              setPrinterNotice({ type: '', message: '' });
+              setPrinterModalVisible(true);
+              if (nativeBluetoothSupported) {
+                refreshDevices().catch((err) =>
+                  setPrinterNotice({ type: 'error', message: err.message })
+                );
+              }
+            }}
             activeOpacity={0.8}
           >
             <View style={styles.printerStatusLeft}>
@@ -409,9 +461,9 @@ export default function UserDashboardScreen() {
                   { backgroundColor: printerConnected ? '#86EFAC' : '#FDE68A' },
                 ]}
               />
-              <Text style={styles.printerText}>
+              <Text style={styles.printerText} numberOfLines={1}>
                 {printerConnected
-                  ? t('pos.printerConnected')
+                  ? connectedPrinter?.name || t('pos.printerConnected')
                   : t('pos.printerDisconnected')}
               </Text>
             </View>
@@ -424,7 +476,7 @@ export default function UserDashboardScreen() {
           </TouchableOpacity>
         </View>
 
-        <StatusBanner type="success" message={checkoutNotice} />
+        <StatusBanner type={checkoutNotice.type} message={checkoutNotice.message} />
 
         {/* Barcode Scanning Box */}
         <View style={styles.scannerCard}>
@@ -515,7 +567,7 @@ export default function UserDashboardScreen() {
                   enableTorch={facing === 'back' && torchOn}
                   barcodeScannerSettings={{ barcodeTypes: BARCODE_TYPES }}
                   onBarcodeScanned={
-                    scannerActive && scanCooldownSec === 0 && !pendingQtyItem
+                    scannerActive && !pendingQtyItem
                       ? handleBarcodeScanned
                       : undefined
                   }
@@ -524,28 +576,15 @@ export default function UserDashboardScreen() {
                   }
                 />
                 {scannerActive ? (
-                  scanCooldownSec > 0 ? (
-                    <View style={styles.cooldownOverlay} pointerEvents="none">
-                      <Ionicons
-                        name="checkmark-circle"
-                        size={28}
-                        color={COLORS.accentBorder}
-                      />
-                      <Text style={styles.cooldownText}>
-                        {t('pos.scannerCooldown', { seconds: scanCooldownSec })}
-                      </Text>
+                  <View style={styles.scanOverlay} pointerEvents="none">
+                    <View style={styles.reticle}>
+                      <View style={[styles.corner, styles.cornerTL]} />
+                      <View style={[styles.corner, styles.cornerTR]} />
+                      <View style={[styles.corner, styles.cornerBL]} />
+                      <View style={[styles.corner, styles.cornerBR]} />
+                      <View style={styles.laserLine} />
                     </View>
-                  ) : (
-                    <View style={styles.scanOverlay} pointerEvents="none">
-                      <View style={styles.reticle}>
-                        <View style={[styles.corner, styles.cornerTL]} />
-                        <View style={[styles.corner, styles.cornerTR]} />
-                        <View style={[styles.corner, styles.cornerBL]} />
-                        <View style={[styles.corner, styles.cornerBR]} />
-                        <View style={styles.laserLine} />
-                      </View>
-                    </View>
-                  )
+                  </View>
                 ) : (
                   <TouchableOpacity
                     style={styles.pausedOverlay}
@@ -715,12 +754,14 @@ export default function UserDashboardScreen() {
             disabled={cart.length === 0}
             activeOpacity={0.85}
             onPress={() => {
+              Keyboard.dismiss();
               setCheckoutError('');
               setPaymentMethod('cash');
               setDiscountInput('');
               setCustomerName('');
-              setCashReceived(grandTotal > 0 ? String(grandTotal) : '');
+              setCashReceived('');
               setCheckoutVisible(true);
+              setActiveKeypad('cash');
             }}
           >
             <Ionicons name="receipt-outline" size={20} color={COLORS.white} />
@@ -782,7 +823,13 @@ export default function UserDashboardScreen() {
         visible={checkoutVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => !checkoutSaving && setCheckoutVisible(false)}
+        onRequestClose={() => {
+          if (activeKeypad) {
+            setActiveKeypad(null);
+          } else if (!checkoutSaving) {
+            setCheckoutVisible(false);
+          }
+        }}
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
@@ -832,7 +879,15 @@ export default function UserDashboardScreen() {
                     <TouchableOpacity
                       key={opt.key}
                       style={[styles.payChip, active && styles.payChipActive]}
-                      onPress={() => setPaymentMethod(opt.key)}
+                      onPress={() => {
+                        setPaymentMethod(opt.key);
+                        if (opt.key === 'cash') {
+                          Keyboard.dismiss();
+                          setActiveKeypad('cash');
+                        } else {
+                          setActiveKeypad(null);
+                        }
+                      }}
                       activeOpacity={0.75}
                     >
                       <Text
@@ -849,30 +904,60 @@ export default function UserDashboardScreen() {
               </View>
 
               <View style={styles.modalTwoCol}>
-                <View style={styles.modalCol}>
-                  <Text style={styles.modalFieldLabel}>{t('sales.discountLabel')}</Text>
-                  <TextInput
-                    value={discountInput}
-                    onChangeText={setDiscountInput}
-                    keyboardType="decimal-pad"
-                    style={styles.modalInput}
-                    placeholder="0.00"
-                    placeholderTextColor={COLORS.textMuted}
-                  />
-                </View>
                 {paymentMethod === 'cash' ? (
                   <View style={styles.modalCol}>
                     <Text style={styles.modalFieldLabel}>{t('pos.cashReceivedLabel')}</Text>
-                    <TextInput
-                      value={cashReceived}
-                      onChangeText={setCashReceived}
-                      keyboardType="decimal-pad"
-                      style={styles.modalInput}
-                      placeholder="0.00"
-                      placeholderTextColor={COLORS.textMuted}
-                    />
+                    <TouchableOpacity
+                      style={styles.cashInputBtn}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        setActiveKeypad('cash');
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <Text
+                        style={[
+                          styles.cashInputText,
+                          !cashReceived && styles.cashInputPlaceholder,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {cashReceived || '0.00'}
+                      </Text>
+                      <Ionicons
+                        name="keypad-outline"
+                        size={15}
+                        color={COLORS.primary}
+                      />
+                    </TouchableOpacity>
                   </View>
                 ) : null}
+                <View style={styles.modalCol}>
+                  <Text style={styles.modalFieldLabel}>{t('sales.discountLabel')}</Text>
+                  <TouchableOpacity
+                    style={styles.cashInputBtn}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setActiveKeypad('discount');
+                    }}
+                    activeOpacity={0.75}
+                  >
+                    <Text
+                      style={[
+                        styles.cashInputText,
+                        !discountInput && styles.cashInputPlaceholder,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {discountInput || '0.00'}
+                    </Text>
+                    <Ionicons
+                      name="keypad-outline"
+                      size={15}
+                      color={COLORS.primary}
+                    />
+                  </TouchableOpacity>
+                </View>
               </View>
 
               <Text style={styles.modalFieldLabel}>{t('sales.customerNameLabel')}</Text>
@@ -895,22 +980,43 @@ export default function UserDashboardScreen() {
               <AppButton
                 title={t('pos.completeSaleBtn')}
                 onPress={handleCompleteSale}
-                loading={checkoutSaving}
+                loading={checkoutSaving || printerPrinting}
                 icon="print-outline"
                 style={styles.completeSaleBtn}
               />
               <AppButton
                 title={t('pos.closeBtn')}
-                onPress={() => setCheckoutVisible(false)}
-                disabled={checkoutSaving}
+                onPress={() => {
+                  setActiveKeypad(null);
+                  setCheckoutVisible(false);
+                }}
+                disabled={checkoutSaving || printerPrinting}
                 variant="outline"
               />
             </ScrollView>
           </View>
+
+          <CashKeypadModal
+            visible={Boolean(activeKeypad)}
+            mode={activeKeypad || 'cash'}
+            billTotal={activeKeypad === 'discount' ? grandTotal : finalTotal}
+            initialAmount={
+              activeKeypad === 'discount' ? discountInput : cashReceived
+            }
+            onConfirm={(val) => {
+              if (activeKeypad === 'discount') {
+                setDiscountInput(val);
+              } else {
+                setCashReceived(val);
+              }
+              setActiveKeypad(null);
+            }}
+            onClose={() => setActiveKeypad(null)}
+          />
         </View>
       </Modal>
 
-      {/* Bluetooth Printer Modal */}
+      {/* Bluetooth 58mm Printer Modal */}
       <Modal
         visible={printerModalVisible}
         transparent
@@ -919,41 +1025,171 @@ export default function UserDashboardScreen() {
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{t('pos.printerModalTitle')}</Text>
-            <Text style={styles.modalSubtitle}>{t('pos.printerModalSub')}</Text>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={styles.modalTitle}>{t('pos.printerModalTitle')}</Text>
+              <Text style={styles.modalSubtitle}>{t('pos.printerModalSub')}</Text>
 
-            <View style={styles.printerModalStatusBox}>
-              <Ionicons
-                name="bluetooth"
-                size={20}
-                color={printerConnected ? COLORS.accent : COLORS.primary}
+              <StatusBanner
+                type={printerNotice.type}
+                message={printerNotice.message}
               />
-              <Text style={styles.printerModalStatusText}>
-                {printerConnected
-                  ? t('pos.printerStatusConnected')
-                  : t('pos.printerStatusDisconnected')}
-              </Text>
-            </View>
 
-            <AppButton
-              title={
-                printerConnected
-                  ? t('pos.printerDisconnectBtn')
-                  : t('pos.printerConnectBtn')
-              }
-              variant={printerConnected ? 'danger' : 'primary'}
-              icon={printerConnected ? 'unlink-outline' : 'bluetooth-outline'}
-              onPress={() => {
-                setPrinterConnected((prev) => !prev);
-                setPrinterModalVisible(false);
-              }}
-              style={styles.completeSaleBtn}
-            />
-            <AppButton
-              title={t('pos.closeBtn')}
-              onPress={() => setPrinterModalVisible(false)}
-              variant="outline"
-            />
+              <View style={styles.printerModalStatusBox}>
+                <Ionicons
+                  name="bluetooth"
+                  size={20}
+                  color={printerConnected ? COLORS.accent : COLORS.primary}
+                />
+                <View style={styles.printerStatusMeta}>
+                  <Text style={styles.printerModalStatusText}>
+                    {printerConnected
+                      ? connectedPrinter?.name || t('pos.printerStatusConnected')
+                      : t('pos.printerStatusDisconnected')}
+                  </Text>
+                  {printerConnected && connectedPrinter?.address ? (
+                    <Text style={styles.printerAddressText}>
+                      {connectedPrinter.address}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+
+              {printerConnected ? (
+                <>
+                  <AppButton
+                    title={t('pos.printerTestBtn')}
+                    variant="outline"
+                    icon="print-outline"
+                    loading={printerPrinting}
+                    onPress={async () => {
+                      setPrinterNotice({ type: '', message: '' });
+                      try {
+                        await printTest(user);
+                        setPrinterNotice({
+                          type: 'success',
+                          message: t('pos.printerTestOk'),
+                        });
+                      } catch (err) {
+                        setPrinterNotice({
+                          type: 'error',
+                          message: err.message,
+                        });
+                      }
+                    }}
+                    style={styles.completeSaleBtn}
+                  />
+                  <AppButton
+                    title={t('pos.printerDisconnectBtn')}
+                    variant="danger"
+                    icon="unlink-outline"
+                    loading={printerBusy}
+                    onPress={async () => {
+                      setPrinterNotice({ type: '', message: '' });
+                      await disconnectPrinter();
+                    }}
+                    style={styles.completeSaleBtn}
+                  />
+                </>
+              ) : nativeBluetoothSupported ? (
+                <>
+                  <AppButton
+                    title={t('pos.printerScanBtn')}
+                    icon="refresh-outline"
+                    loading={printerScanning}
+                    onPress={async () => {
+                      setPrinterNotice({ type: '', message: '' });
+                      try {
+                        await refreshDevices();
+                      } catch (err) {
+                        setPrinterNotice({
+                          type: 'error',
+                          message: err.message,
+                        });
+                      }
+                    }}
+                    style={styles.completeSaleBtn}
+                  />
+
+                  {pairedDevices.length === 0 ? (
+                    <Text style={styles.printerHintText}>
+                      {t('pos.printerNoPaired')}
+                    </Text>
+                  ) : (
+                    <View style={styles.deviceList}>
+                      {pairedDevices.map((dev) => (
+                        <TouchableOpacity
+                          key={dev.address}
+                          style={styles.deviceRow}
+                          disabled={printerBusy}
+                          activeOpacity={0.8}
+                          onPress={async () => {
+                            setPrinterNotice({ type: '', message: '' });
+                            try {
+                              await connectPrinter(dev);
+                              setPrinterModalVisible(false);
+                            } catch (err) {
+                              setPrinterNotice({
+                                type: 'error',
+                                message: err.message,
+                              });
+                            }
+                          }}
+                        >
+                          <Ionicons
+                            name="print-outline"
+                            size={18}
+                            color={COLORS.primary}
+                          />
+                          <View style={styles.printerStatusMeta}>
+                            <Text style={styles.deviceName} numberOfLines={1}>
+                              {dev.name}
+                            </Text>
+                            <Text style={styles.printerAddressText}>
+                              {dev.address}
+                            </Text>
+                          </View>
+                          <Ionicons
+                            name="chevron-forward"
+                            size={16}
+                            color={COLORS.textMuted}
+                          />
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Text style={styles.printerHintText}>
+                    {t('pos.printerExpoGoHint')}
+                  </Text>
+                  <AppButton
+                    title={t('pos.printerRawBtBtn')}
+                    icon="bluetooth-outline"
+                    loading={printerBusy}
+                    onPress={async () => {
+                      setPrinterNotice({ type: '', message: '' });
+                      try {
+                        await connectRawBtBridge();
+                        setPrinterModalVisible(false);
+                      } catch (err) {
+                        setPrinterNotice({
+                          type: 'error',
+                          message: err.message,
+                        });
+                      }
+                    }}
+                    style={styles.completeSaleBtn}
+                  />
+                </>
+              )}
+
+              <AppButton
+                title={t('pos.closeBtn')}
+                onPress={() => setPrinterModalVisible(false)}
+                variant="outline"
+              />
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -1253,23 +1489,6 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   pausedText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.white,
-  },
-  cooldownOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    zIndex: 10,
-    backgroundColor: 'rgba(11, 30, 69, 0.64)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  cooldownText: {
     fontSize: 13,
     fontWeight: '700',
     color: COLORS.white,
@@ -1592,6 +1811,29 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     marginBottom: 12,
   },
+  cashInputBtn: {
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1.5,
+    borderColor: COLORS.borderStrong,
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    height: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    marginBottom: 12,
+  },
+  cashInputText: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+  },
+  cashInputPlaceholder: {
+    fontWeight: '500',
+    color: COLORS.textMuted,
+  },
   modalButtonRow: {
     flexDirection: 'row',
     gap: 10,
@@ -1713,7 +1955,41 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   printerModalStatusText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  printerStatusMeta: {
     flex: 1,
+  },
+  printerAddressText: {
+    fontSize: 11.5,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  printerHintText: {
+    fontSize: 12.5,
+    color: COLORS.textSecondary,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginBottom: 14,
+  },
+  deviceList: {
+    gap: 8,
+    marginBottom: 14,
+  },
+  deviceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  deviceName: {
     fontSize: 13.5,
     fontWeight: '700',
     color: COLORS.text,

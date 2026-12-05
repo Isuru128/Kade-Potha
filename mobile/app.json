@@ -20,7 +20,8 @@
         {
           "cameraPermission": "Allow Kade Potha to access your camera to scan product barcodes during billing."
         }
-      ]
+      ],
+      "expo-audio"
     ],
     "ios": {
       "supportsTablet": true,
