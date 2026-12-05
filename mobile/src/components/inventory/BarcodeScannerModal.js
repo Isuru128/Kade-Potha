@@ -1,10 +1,11 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 
 import { useLanguage } from '../../context/LanguageContext';
 import { BARCODE_TYPES, isValidProductBarcode } from '../../utils/barcode';
+import { playScanBeep, preloadScanBeep } from '../../utils/sound';
 import AppButton from '../common/AppButton';
 import { COLORS } from '../../theme/colors';
 
@@ -15,6 +16,12 @@ const BarcodeScannerModal = ({ visible, onScanned, onClose }) => {
   const [facing, setFacing] = useState('back');
   const [cameraError, setCameraError] = useState('');
   const lockedRef = useRef(false);
+
+  useEffect(() => {
+    if (visible) {
+      preloadScanBeep();
+    }
+  }, [visible]);
 
   const handleClose = useCallback(() => {
     lockedRef.current = false;
@@ -30,6 +37,7 @@ const BarcodeScannerModal = ({ visible, onScanned, onClose }) => {
 
       lockedRef.current = true;
       const code = String(data).trim();
+      void playScanBeep();
       setTorchOn(false);
       onScanned?.(code);
       setTimeout(() => {
