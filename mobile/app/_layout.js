@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LanguageProvider, useLanguage } from '../src/context/LanguageContext';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
+import { PrinterProvider } from '../src/context/PrinterContext';
 import { COLORS } from '../src/theme/colors';
 
 const RootNavigator = () => {
@@ -87,8 +88,10 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <LanguageProvider>
         <AuthProvider>
-          <StatusBar style="dark" />
-          <RootNavigator />
+          <PrinterProvider>
+            <StatusBar style="dark" />
+            <RootNavigator />
+          </PrinterProvider>
         </AuthProvider>
       </LanguageProvider>
     </SafeAreaProvider>
