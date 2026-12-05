@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { usePrinter } from '../../context/PrinterContext';
 import { formatLKR } from '../../utils/barcode';
 import AppButton from '../common/AppButton';
 import StatusBanner from '../common/StatusBanner';
@@ -26,6 +27,7 @@ const PAYMENT_LABEL_KEYS = {
 const BillDetailModal = ({ visible, bill, onVoid, onClose }) => {
   const { user } = useAuth();
   const { t } = useLanguage();
+  const { isConnected: printerConnected, printing, printReceipt } = usePrinter();
 
   const [confirmVoid, setConfirmVoid] = useState(false);
   const [voiding, setVoiding] = useState(false);
@@ -46,8 +48,26 @@ const BillDetailModal = ({ visible, bill, onVoid, onClose }) => {
     : '';
   const paymentLabel = t(PAYMENT_LABEL_KEYS[bill.paymentMethod] || 'sales.payCash');
 
-  const handlePrint = () => {
-    setFeedback({ type: 'info', message: t('sales.printQueuedMsg') });
+  const handlePrint = async () => {
+    if (!printerConnected) {
+      setFeedback({ type: 'info', message: t('sales.printNoPrinterMsg') });
+      return;
+    }
+
+    try {
+      setFeedback({ type: '', message: '' });
+      const res = await printReceipt(bill, user);
+      if (res?.printed) {
+        setFeedback({ type: 'success', message: t('sales.printSuccessMsg') });
+      } else {
+        setFeedback({ type: 'info', message: t('sales.printNoPrinterMsg') });
+      }
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message: err.message || 'Could not print receipt.',
+      });
+    }
   };
 
   const handleConfirmVoid = async () => {
@@ -221,6 +241,7 @@ const BillDetailModal = ({ visible, bill, onVoid, onClose }) => {
                 <AppButton
                   title={t('sales.printReceiptBtn')}
                   onPress={handlePrint}
+                  loading={printing}
                   icon="print-outline"
                   style={styles.actionBtn}
                 />
