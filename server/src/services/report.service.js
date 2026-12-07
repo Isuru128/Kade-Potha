@@ -1,5 +1,6 @@
 import Bill from '../models/Bill.js';
 import Product from '../models/Product.js';
+import { stockBuyValue, stockRetailValue } from '../utils/stockValuation.js';
 
 const roundMoney = (value) => Number((Number(value) || 0).toFixed(2));
 
@@ -210,8 +211,8 @@ const computeInventoryHealth = async (ownerId) => {
     const threshold = Number(p.lowStockThreshold ?? 5);
 
     totalStockUnits += qty;
-    retailValue += qty * sell;
-    costValue += qty * cost;
+    retailValue += stockRetailValue(sell, qty);
+    costValue += stockBuyValue(cost, qty, p.packSize);
 
     if (qty <= 0) {
       outOfStockCount += 1;
