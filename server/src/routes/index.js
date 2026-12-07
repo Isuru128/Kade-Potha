@@ -5,6 +5,8 @@ import productRoutes from './product.routes.js';
 import billRoutes from './bill.routes.js';
 import reportRoutes from './report.routes.js';
 import catalogRoutes from './catalog.routes.js';
+import supplierRoutes from './supplier.routes.js';
+import inventoryRoutes from './inventory.routes.js';
 
 const router = Router();
 
@@ -14,5 +16,7 @@ router.use('/products', productRoutes);
 router.use('/bills', billRoutes);
 router.use('/reports', reportRoutes);
 router.use('/catalog', catalogRoutes);
+router.use('/suppliers', supplierRoutes);
+router.use('/inventory', inventoryRoutes);
 
 export default router;

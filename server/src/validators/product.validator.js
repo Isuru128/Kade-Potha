@@ -51,6 +51,14 @@ export const validateCreateProduct = (req, _res, next) => {
     errors.push('Low stock threshold must be a non-negative number');
   }
 
+  const { packSize } = req.body || {};
+  if (packSize !== undefined && packSize !== '') {
+    const parsedPack = Number(packSize);
+    if (!Number.isFinite(parsedPack) || parsedPack < 1) {
+      errors.push('Pack size must be at least 1');
+    }
+  }
+
   if (errors.length > 0) {
     return next(new ApiError(400, errors[0], errors));
   }
