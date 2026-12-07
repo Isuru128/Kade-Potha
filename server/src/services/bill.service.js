@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import Bill from '../models/Bill.js';
 import Product from '../models/Product.js';
 import ApiError from '../utils/ApiError.js';
+import { consumeBatchesFifo } from './inventory.service.js';
+import { unitCost } from '../utils/stockValuation.js';
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -135,7 +137,7 @@ export const createBill = async (ownerId, payload) => {
       null;
 
     const costPrice = matched
-      ? roundMoney(matched.costPrice)
+      ? unitCost(matched.costPrice, matched.packSize)
       : roundMoney(item.costPrice || 0);
     const lineTotal = roundMoney(qty * unitPrice);
 
@@ -198,12 +200,13 @@ export const createBill = async (ownerId, payload) => {
     status: 'completed',
   });
 
-  // Deduct stock for linked inventory items (clamped at 0 so checkout never fails)
+  // Deduct stock & FIFO batches for linked inventory items (clamped at 0 so checkout never fails)
   if (stockDeductions.size > 0) {
     await Promise.all(
       Array.from(stockDeductions.entries()).map(async ([prodId, deductQty]) => {
         const product = productById.get(prodId);
         if (!product) return;
+        await consumeBatchesFifo(ownerId, product, deductQty);
         const nextStock = Math.max(
           0,
           Number((Number(product.stock || 0) - deductQty).toFixed(3))
