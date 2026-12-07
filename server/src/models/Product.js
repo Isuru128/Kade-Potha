@@ -8,11 +8,24 @@ const productSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    code: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: '',
+      maxlength: [40, 'Item code cannot exceed 40 characters'],
+    },
     name: {
       type: String,
       required: [true, 'Product name is required'],
       trim: true,
       maxlength: [120, 'Product name cannot exceed 120 characters'],
+    },
+    posDescription: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [120, 'POS description cannot exceed 120 characters'],
     },
     barcode: {
       type: String,
@@ -26,11 +39,22 @@ const productSchema = new mongoose.Schema(
       default: 'General',
       maxlength: [60, 'Category cannot exceed 60 characters'],
     },
+    brand: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: [60, 'Brand cannot exceed 60 characters'],
+    },
     unit: {
       type: String,
       trim: true,
       default: 'pcs',
       maxlength: [20, 'Unit cannot exceed 20 characters'],
+    },
+    packSize: {
+      type: Number,
+      default: 1,
+      min: [1, 'Pack size must be at least 1'],
     },
     costPrice: {
       type: Number,
@@ -51,6 +75,22 @@ const productSchema = new mongoose.Schema(
       type: Number,
       default: 5,
       min: [0, 'Low stock threshold cannot be negative'],
+    },
+    expiryDate: {
+      type: Date,
+      default: null,
+    },
+    maintainExpiry: {
+      type: Boolean,
+      default: true,
+    },
+    directGrn: {
+      type: Boolean,
+      default: true,
+    },
+    inactiveForGrn: {
+      type: Boolean,
+      default: false,
     },
     isActive: {
       type: Boolean,
@@ -77,8 +117,18 @@ productSchema.index(
   }
 );
 
+// Unique item code per shop owner when provided
+productSchema.index(
+  { owner: 1, code: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { code: { $type: 'string', $gt: '' } },
+  }
+);
+
 productSchema.index({ owner: 1, name: 1 });
 productSchema.index({ owner: 1, category: 1 });
+productSchema.index({ owner: 1, expiryDate: 1 });
 
 const Product = mongoose.model('Product', productSchema);
 
