@@ -230,4 +230,62 @@ export const catalogApi = {
   },
 };
 
+export const supplierApi = {
+  list: async (params = {}) => {
+    const { data } = await api.get('/suppliers', { params });
+    return data;
+  },
+  create: async (payload) => {
+    const { data } = await api.post('/suppliers', payload);
+    return data;
+  },
+  update: async (id, payload) => {
+    const { data } = await api.put(`/suppliers/${id}`, payload);
+    return data;
+  },
+  remove: async (id) => {
+    const { data } = await api.delete(`/suppliers/${id}`);
+    return data;
+  },
+};
+
+export const inventoryApi = {
+  listMovements: async (params = {}) => {
+    const { data } = await api.get('/inventory/movements', { params });
+    return data;
+  },
+  recordGrn: async (payload) => {
+    const { data } = await api.post('/inventory/grn', payload);
+    return data;
+  },
+  recordReturn: async (payload) => {
+    const { data } = await api.post('/inventory/returns', payload);
+    return data;
+  },
+  recordNote: async (payload) => {
+    const { data } = await api.post('/inventory/notes', payload);
+    return data;
+  },
+  recordVerification: async (payload) => {
+    const { data } = await api.post('/inventory/verifications', payload);
+    return data;
+  },
+  getBatches: async (productId) => {
+    const { data } = await api.get(`/inventory/batches/${productId}`);
+    return data;
+  },
+  listPriceChanges: async (params = {}) => {
+    const { data } = await api.get('/inventory/price-changes', { params });
+    return data;
+  },
+  applyPriceChange: async (payload) => {
+    const { data } = await api.post('/inventory/price-changes', payload);
+    return data;
+  },
+  assignBarcode: async (payload) => {
+    const { data } = await api.post('/inventory/barcode-assign', payload);
+    return data;
+  },
+};
+
 export default api;
