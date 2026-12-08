@@ -164,6 +164,15 @@ The API will run at `http://localhost:5000` (health check: `GET /api/v1/health`)
 | `GET` | `/api/v1/reports/inventory` | Bearer JWT | Fetch inventory retail/cost valuation, potential profit, and low/out-of-stock reorder alerts |
 | `GET` | `/api/v1/catalog` | Bearer JWT | Search and browse the shared 7,874-item Sri Lankan product catalog (`search`, `category`, `page`, `limit`) |
 | `GET` | `/api/v1/catalog/barcode/:barcode` | Bearer JWT | Look up a shared catalog product by barcode for auto-fill across all shops |
+| `GET/POST/PUT/DELETE` | `/api/v1/suppliers` | Bearer JWT | Vendor Master CRUD (supplier code, contact, credit terms, default discount) |
+| `GET` | `/api/v1/inventory/movements` | Bearer JWT | List grouped & line-level stock movement history (GRN, Returns, Notes, Verifications) |
+| `POST` | `/api/v1/inventory/grn` | Bearer JWT | Record Direct Goods Received (GRN) with billed/free qty, discount %, expiry & FIFO batches |
+| `POST` | `/api/v1/inventory/returns` | Bearer JWT | Record Returns to Supplier (SRN) with reason tracking & FIFO batch deduction |
+| `POST` | `/api/v1/inventory/notes` | Bearer JWT | Record internal stock notes (`USAGE_NOTE`, `DAMAGED_NOTE`, `WASTAGE_DISPOSAL_NOTE`) |
+| `POST` | `/api/v1/inventory/verifications` | Bearer JWT | Record Stock Verification Note (SVN) physical count & FIFO batch reconciliation |
+| `GET` | `/api/v1/inventory/batches/:productId` | Bearer JWT | Inspect FIFO stock batches & expiry dates for a product |
+| `GET/POST` | `/api/v1/inventory/price-changes` | Bearer JWT | Apply Retail MRP / Cost Price changes & view price revision audit history |
+| `POST` | `/api/v1/inventory/barcode-assign` | Bearer JWT | Assign or reassign a 1D barcode to a product with conflict detection |
 
 ---
 
