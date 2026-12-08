@@ -44,14 +44,18 @@ const ProductFormModal = ({
   const { t } = useLanguage();
   const isEditing = Boolean(product?._id);
 
+  const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  const [brand, setBrand] = useState('');
   const [barcode, setBarcode] = useState('');
   const [category, setCategory] = useState('General');
   const [unit, setUnit] = useState('pcs');
+  const [packSize, setPackSize] = useState('1');
   const [sellingPrice, setSellingPrice] = useState('');
   const [costPrice, setCostPrice] = useState('');
   const [stock, setStock] = useState('');
   const [lowStockThreshold, setLowStockThreshold] = useState('5');
+  const [expiryDate, setExpiryDate] = useState('');
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -68,10 +72,13 @@ const ProductFormModal = ({
     setSuggestions([]);
     if (product) {
       setSuppressSuggest(true);
+      setCode(product.code || '');
       setName(product.name || '');
+      setBrand(product.brand || '');
       setBarcode(product.barcode || '');
       setCategory(product.category || 'General');
       setUnit(product.unit || 'pcs');
+      setPackSize(product.packSize ? String(product.packSize) : '1');
       setSellingPrice(
         product.sellingPrice !== undefined ? String(product.sellingPrice) : ''
       );
@@ -86,29 +93,42 @@ const ProductFormModal = ({
           ? String(product.lowStockThreshold)
           : '5'
       );
+      setExpiryDate(
+        product.expiryDate
+          ? new Date(product.expiryDate).toISOString().slice(0, 10)
+          : ''
+      );
     } else if (initialCatalogItem) {
       setSuppressSuggest(true);
+      setCode(initialCatalogItem.id || initialCatalogItem.itemCode || '');
       setName(initialCatalogItem.name || '');
+      setBrand('');
       setBarcode(initialCatalogItem.barcode || initialBarcode || '');
       setCategory(initialCatalogItem.category || 'General');
       setUnit(initialCatalogItem.unit || 'pcs');
+      setPackSize('1');
       setSellingPrice('');
       setCostPrice('');
       setStock('0');
       setLowStockThreshold('5');
+      setExpiryDate('');
       setCatalogBanner(
         t('inventory.catalogMatchedBanner', { name: initialCatalogItem.name || '' })
       );
     } else {
       setSuppressSuggest(false);
+      setCode('');
       setName('');
+      setBrand('');
       setBarcode(initialBarcode || '');
       setCategory('General');
       setUnit('pcs');
+      setPackSize('1');
       setSellingPrice('');
       setCostPrice('');
       setStock('0');
       setLowStockThreshold('5');
+      setExpiryDate('');
     }
   }, [visible, product, initialBarcode, initialCatalogItem, t]);
 
@@ -173,9 +193,11 @@ const ProductFormModal = ({
 
   const parsedSelling = Number.parseFloat(sellingPrice);
   const parsedCost = Number.parseFloat(costPrice) || 0;
+  const parsedPackSize = Math.max(1, Number.parseInt(packSize, 10) || 1);
+  const effectiveUnitCost = parsedCost / parsedPackSize;
   const hasProfitPreview =
     Number.isFinite(parsedSelling) && parsedSelling > 0 && parsedCost > 0;
-  const unitProfit = hasProfitPreview ? parsedSelling - parsedCost : 0;
+  const unitProfit = hasProfitPreview ? parsedSelling - effectiveUnitCost : 0;
 
   const handleSubmit = async () => {
     setError('');
@@ -192,14 +214,18 @@ const ProductFormModal = ({
     }
 
     const payload = {
+      code: code.trim().toUpperCase(),
       name: trimmedName,
+      brand: brand.trim(),
       barcode: barcode.trim(),
       category: category.trim() || 'General',
       unit: unit.trim() || 'pcs',
+      packSize: parsedPackSize,
       sellingPrice: parsedSelling,
       costPrice: Math.max(0, parsedCost),
       stock: Math.max(0, Number.parseFloat(stock) || 0),
       lowStockThreshold: Math.max(0, Number.parseFloat(lowStockThreshold) || 0),
+      expiryDate: expiryDate.trim() || null,
     };
 
     try {
@@ -362,6 +388,51 @@ const ProductFormModal = ({
                 );
               })}
             </ScrollView>
+
+            <View style={styles.twoColRow}>
+              <View style={styles.halfCol}>
+                <AppInput
+                  label={t('inventoryErp.itemCodeLabel')}
+                  value={code}
+                  onChangeText={setCode}
+                  placeholder={t('inventoryErp.itemCodePlaceholder')}
+                  icon="code-outline"
+                  autoCapitalize="characters"
+                />
+              </View>
+              <View style={styles.halfCol}>
+                <AppInput
+                  label={t('inventoryErp.brandLabel')}
+                  value={brand}
+                  onChangeText={setBrand}
+                  placeholder={t('inventoryErp.brandPlaceholder')}
+                  icon="ribbon-outline"
+                  autoCapitalize="words"
+                />
+              </View>
+            </View>
+
+            <View style={styles.twoColRow}>
+              <View style={styles.halfCol}>
+                <AppInput
+                  label={t('inventoryErp.packSizeLabel')}
+                  value={packSize}
+                  onChangeText={setPackSize}
+                  placeholder="1"
+                  icon="cube-outline"
+                  keyboardType="number-pad"
+                />
+              </View>
+              <View style={styles.halfCol}>
+                <AppInput
+                  label={t('inventoryErp.expiryDateLabel')}
+                  value={expiryDate}
+                  onChangeText={setExpiryDate}
+                  placeholder="2027-12-31"
+                  icon="calendar-outline"
+                />
+              </View>
+            </View>
 
             <View style={styles.twoColRow}>
               <View style={styles.halfCol}>
