@@ -184,19 +184,19 @@ export const recordDirectGrn = async (ownerId, payload = {}) => {
   const { supplierId, referenceNumber, invoiceDate, invoiceAmount, lines } = payload;
 
   if (!supplierId) {
-    throw new ApiError(400, 'Please select a supplier before saving GRN');
+    throw new ApiError(400, 'Please select a supplier before saving the GRN.');
   }
   const cleanRef = String(referenceNumber || '').trim();
   if (!cleanRef) {
-    throw new ApiError(400, 'Invoice / Reference number is required');
+    throw new ApiError(400, 'Please enter the invoice or GRN reference number.');
   }
   if (!Array.isArray(lines) || lines.length === 0) {
-    throw new ApiError(400, 'Add at least one product line before saving GRN');
+    throw new ApiError(400, 'Please add at least one product before saving the GRN.');
   }
 
   const supplier = await Supplier.findOne({ _id: supplierId, owner: ownerId });
-  if (!supplier) throw new ApiError(404, 'Supplier not found');
-  if (!supplier.isActive) throw new ApiError(400, 'Selected supplier is inactive');
+  if (!supplier) throw new ApiError(404, 'This supplier could not be found. Please refresh your supplier list.');
+  if (!supplier.isActive) throw new ApiError(400, 'This supplier is inactive. Please choose an active supplier.');
 
   // Duplicate invoice check per supplier (exact petsParadise ERP rule)
   const dupInvoice = await StockMovement.exists({
@@ -220,9 +220,9 @@ export const recordDirectGrn = async (ownerId, payload = {}) => {
   const resolvedLines = [];
   for (const line of lines) {
     const pid = String(line.productId || '').trim();
-    if (!pid) throw new ApiError(400, 'Each GRN line must select a product');
+    if (!pid) throw new ApiError(400, 'Please choose a product for each GRN item.');
     if (seenProducts.has(pid)) {
-      throw new ApiError(400, 'Duplicate product in the same GRN receipt');
+      throw new ApiError(400, 'Each product can only be added once in the same GRN.');
     }
     seenProducts.add(pid);
 
@@ -231,9 +231,9 @@ export const recordDirectGrn = async (ownerId, payload = {}) => {
       owner: ownerId,
       isActive: true,
     });
-    if (!product) throw new ApiError(404, 'Product not found in inventory');
+    if (!product) throw new ApiError(404, 'This product was not found in your inventory.');
     if (product.inactiveForGrn) {
-      throw new ApiError(400, `"${product.name}" is marked inactive for GRN`);
+      throw new ApiError(400, `"${product.name}" is disabled for GRN receiving.`);
     }
 
     const packSize = effectivePackSize(line.packSize ?? product.packSize);
@@ -242,7 +242,7 @@ export const recordDirectGrn = async (ownerId, payload = {}) => {
     if (billedPacks + freePacks <= 0) {
       throw new ApiError(
         400,
-        `Enter billed or free quantity greater than 0 for "${product.name}"`
+        `Please enter a billed or free quantity greater than 0 for "${product.name}".`
       );
     }
 
@@ -371,15 +371,15 @@ export const recordReturnToSupplier = async (ownerId, payload = {}) => {
   const { supplierId, referenceNumber, returnDate, reason, lines } = payload;
 
   if (!supplierId) {
-    throw new ApiError(400, 'Please select a supplier before saving return');
+    throw new ApiError(400, 'Please select a supplier before saving the return.');
   }
   if (!Array.isArray(lines) || lines.length === 0) {
-    throw new ApiError(400, 'Add at least one product line to return');
+    throw new ApiError(400, 'Please add at least one product to return.');
   }
 
   const supplier = await Supplier.findOne({ _id: supplierId, owner: ownerId });
-  if (!supplier) throw new ApiError(404, 'Supplier not found');
-  if (!supplier.isActive) throw new ApiError(400, 'Selected supplier is inactive');
+  if (!supplier) throw new ApiError(404, 'This supplier could not be found. Please refresh your supplier list.');
+  if (!supplier.isActive) throw new ApiError(400, 'This supplier is inactive. Please choose an active supplier.');
 
   const cleanRef =
     String(referenceNumber || '').trim() || formatTimestampRef('RTS');
@@ -390,8 +390,8 @@ export const recordReturnToSupplier = async (ownerId, payload = {}) => {
   const resolved = [];
   for (const line of lines) {
     const pid = String(line.productId || '').trim();
-    if (!pid) throw new ApiError(400, 'Each return line must select a product');
-    if (seen.has(pid)) throw new ApiError(400, 'Duplicate product in return note');
+    if (!pid) throw new ApiError(400, 'Please choose a product for each return item.');
+    if (seen.has(pid)) throw new ApiError(400, 'Each product can only be added once in the same return note.');
     seen.add(pid);
 
     const product = await Product.findOne({
@@ -399,18 +399,18 @@ export const recordReturnToSupplier = async (ownerId, payload = {}) => {
       owner: ownerId,
       isActive: true,
     });
-    if (!product) throw new ApiError(404, 'Product not found');
+    if (!product) throw new ApiError(404, 'This product was not found in your inventory.');
 
     const packSize = effectivePackSize(product.packSize);
     const returnQty = Number(line.quantity) || 0;
     if (returnQty <= 0) {
-      throw new ApiError(400, `Return quantity must be > 0 for "${product.name}"`);
+      throw new ApiError(400, `Please enter a return quantity greater than 0 for "${product.name}".`);
     }
     const returnUnits = line.inPacks ? toSellableUnits(returnQty, packSize) : returnQty;
     if (returnUnits > product.stock) {
       throw new ApiError(
         400,
-        `Insufficient stock for "${product.name}". Available: ${product.stock}`
+        `Not enough stock for "${product.name}". Available: ${product.stock}.`
       );
     }
 
@@ -473,10 +473,10 @@ export const recordInternalMovement = async (ownerId, payload = {}) => {
 
   const allowedTypes = ['USAGE_NOTE', 'DAMAGED_NOTE', 'WASTAGE_DISPOSAL_NOTE'];
   if (!allowedTypes.includes(movementType)) {
-    throw new ApiError(400, 'Invalid internal stock movement type');
+    throw new ApiError(400, 'Please select a valid stock note type (Usage, Damaged, or Wastage).');
   }
   if (!Array.isArray(lines) || lines.length === 0) {
-    throw new ApiError(400, 'Add at least one item before saving note');
+    throw new ApiError(400, 'Please add at least one product before saving the stock note.');
   }
 
   const meta = MOVEMENT_TYPES[movementType];
@@ -488,8 +488,8 @@ export const recordInternalMovement = async (ownerId, payload = {}) => {
   const resolved = [];
   for (const line of lines) {
     const pid = String(line.productId || '').trim();
-    if (!pid) throw new ApiError(400, 'Select a product for each line');
-    if (seen.has(pid)) throw new ApiError(400, 'Duplicate product in stock note');
+    if (!pid) throw new ApiError(400, 'Please choose a product for each item.');
+    if (seen.has(pid)) throw new ApiError(400, 'Each product can only be added once in the same stock note.');
     seen.add(pid);
 
     const product = await Product.findOne({
@@ -497,16 +497,16 @@ export const recordInternalMovement = async (ownerId, payload = {}) => {
       owner: ownerId,
       isActive: true,
     });
-    if (!product) throw new ApiError(404, 'Product not found');
+    if (!product) throw new ApiError(404, 'This product was not found in your inventory.');
 
     const qty = Number(line.quantity) || 0;
     if (qty <= 0) {
-      throw new ApiError(400, `Quantity must be greater than 0 for "${product.name}"`);
+      throw new ApiError(400, `Please enter a quantity greater than 0 for "${product.name}".`);
     }
     if (qty > product.stock) {
       throw new ApiError(
         400,
-        `Insufficient stock for "${product.name}". Available: ${product.stock}`
+        `Not enough stock for "${product.name}". Available: ${product.stock}.`
       );
     }
 
@@ -557,7 +557,7 @@ export const recordInternalMovement = async (ownerId, payload = {}) => {
 export const recordStockVerification = async (ownerId, payload = {}) => {
   const { referenceNumber, lines } = payload;
   if (!Array.isArray(lines) || lines.length === 0) {
-    throw new ApiError(400, 'Add at least one item before saving verification note');
+    throw new ApiError(400, 'Please add at least one product before saving the stock check.');
   }
 
   const cleanRef =
@@ -567,8 +567,8 @@ export const recordStockVerification = async (ownerId, payload = {}) => {
   const resolved = [];
   for (const line of lines) {
     const pid = String(line.productId || '').trim();
-    if (!pid) throw new ApiError(400, 'Select a product for each verification line');
-    if (seen.has(pid)) throw new ApiError(400, 'Duplicate product in verification note');
+    if (!pid) throw new ApiError(400, 'Please choose a product for each stock check item.');
+    if (seen.has(pid)) throw new ApiError(400, 'Each product can only be added once in the same stock check.');
     seen.add(pid);
 
     const product = await Product.findOne({
@@ -576,7 +576,7 @@ export const recordStockVerification = async (ownerId, payload = {}) => {
       owner: ownerId,
       isActive: true,
     });
-    if (!product) throw new ApiError(404, 'Product not found');
+    if (!product) throw new ApiError(404, 'This product was not found in your inventory.');
 
     const currentStock = Number(product.stock) || 0;
     let targetStock;
@@ -714,7 +714,7 @@ export const getProductBatches = async (ownerId, productId) => {
     isActive: true,
   }).lean();
   if (!product) {
-    throw new ApiError(404, 'Product not found');
+    throw new ApiError(404, 'This product was not found in your inventory.');
   }
 
   const batches = await ProductBatch.find({
@@ -731,13 +731,13 @@ export const getProductBatches = async (ownerId, productId) => {
 export const applyPriceChange = async (ownerId, payload = {}) => {
   const { productId, priceType = 'SELL_PRICE', newPrice } = payload;
 
-  if (!productId) throw new ApiError(400, 'Select a product first');
+  if (!productId) throw new ApiError(400, 'Please select a product first.');
   if (!['SELL_PRICE', 'COST_PRICE'].includes(priceType)) {
-    throw new ApiError(400, 'Invalid price type (use SELL_PRICE or COST_PRICE)');
+    throw new ApiError(400, 'Please choose either Selling Price or Cost Price.');
   }
   const parsedPrice = Number(newPrice);
   if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
-    throw new ApiError(400, 'New price must be a non-negative number');
+    throw new ApiError(400, 'Please enter a valid price (0 or higher).');
   }
 
   const product = await Product.findOne({
@@ -745,7 +745,7 @@ export const applyPriceChange = async (ownerId, payload = {}) => {
     owner: ownerId,
     isActive: true,
   });
-  if (!product) throw new ApiError(404, 'Product not found');
+  if (!product) throw new ApiError(404, 'This product was not found in your inventory.');
 
   const cleanNew = roundMoney(parsedPrice);
   const oldPrice =
@@ -794,17 +794,17 @@ export const listPriceChanges = async (ownerId, { productId, limit = 40 } = {}) 
 // 8. Barcode Assign (port of BarcodeAssignController)
 export const assignBarcode = async (ownerId, payload = {}) => {
   const { productId, barcode, force = false } = payload;
-  if (!productId) throw new ApiError(400, 'Product is required');
+  if (!productId) throw new ApiError(400, 'Please select a product first.');
 
   const cleanBarcode = String(barcode || '').trim();
-  if (!cleanBarcode) throw new ApiError(400, 'Barcode value is required');
+  if (!cleanBarcode) throw new ApiError(400, 'Please scan or enter a barcode first.');
 
   const product = await Product.findOne({
     _id: productId,
     owner: ownerId,
     isActive: true,
   });
-  if (!product) throw new ApiError(404, 'Product not found');
+  if (!product) throw new ApiError(404, 'This product was not found in your inventory.');
 
   const conflict = await Product.findOne({
     owner: ownerId,
