@@ -12,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 
@@ -45,7 +44,6 @@ const PAYMENT_OPTIONS = [
 ];
 
 export default function UserDashboardScreen() {
-  const router = useRouter();
   const { user, refreshProfile, shouldPromptDriveBackup } = useAuth();
   const { t } = useLanguage();
   const {
@@ -376,7 +374,7 @@ export default function UserDashboardScreen() {
             type: 'error',
             message: t('pos.billSavedPrintFailed', {
               billNumber,
-              reason: printErr.message || 'Printer error',
+              reason: printErr.message || 'Check that your printer is turned on and connected.',
             }),
           });
         }
@@ -395,13 +393,6 @@ export default function UserDashboardScreen() {
     }
   };
 
-  const initials = (user?.name || 'KP')
-    .split(' ')
-    .map((part) => part[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2);
-
   const isWeb = Platform.OS === 'web';
   const cameraGranted = Boolean(permission?.granted);
 
@@ -419,41 +410,21 @@ export default function UserDashboardScreen() {
         }
         showsVerticalScrollIndicator={false}
       >
-        {/* Hero Card */}
-        <View style={styles.heroCard}>
-          <View style={styles.heroTopRow}>
-            <View style={styles.heroTextWrap}>
-              <Text style={styles.greeting}>{t('dashboard.welcomeBack')}</Text>
-              <Text style={styles.shopTitle} numberOfLines={1}>
-                {user?.shopName || user?.name || t('dashboard.myShop')}
-              </Text>
-              <Text style={styles.ownerMeta} numberOfLines={1}>
-                {user?.name} · {user?.phone || user?.email}
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              style={styles.avatarButton}
-              onPress={() => router.replace('/profile')}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.avatarText}>{initials}</Text>
-            </TouchableOpacity>
-          </View>
-
-          <TouchableOpacity
-            style={styles.printerRow}
-            onPress={() => {
-              setPrinterNotice({ type: '', message: '' });
-              setPrinterModalVisible(true);
-              if (nativeBluetoothSupported) {
-                refreshDevices().catch((err) =>
-                  setPrinterNotice({ type: 'error', message: err.message })
-                );
-              }
-            }}
-            activeOpacity={0.8}
-          >
+        {/* Top Blue Printer Status Card */}
+        <TouchableOpacity
+          style={styles.heroCard}
+          onPress={() => {
+            setPrinterNotice({ type: '', message: '' });
+            setPrinterModalVisible(true);
+            if (nativeBluetoothSupported) {
+              refreshDevices().catch((err) =>
+                setPrinterNotice({ type: 'error', message: err.message })
+              );
+            }
+          }}
+          activeOpacity={0.85}
+        >
+          <View style={styles.printerRow}>
             <View style={styles.printerStatusLeft}>
               <View
                 style={[
@@ -468,13 +439,13 @@ export default function UserDashboardScreen() {
               </Text>
             </View>
             <View style={styles.printerActionPill}>
-              <Ionicons name="print-outline" size={12} color={COLORS.white} />
+              <Ionicons name="print-outline" size={13} color={COLORS.white} />
               <Text style={styles.printerActionText}>
                 {printerConnected ? t('common.connected') : t('pos.printerConnectHint')}
               </Text>
             </View>
-          </TouchableOpacity>
-        </View>
+          </View>
+        </TouchableOpacity>
 
         <StatusBanner type={checkoutNotice.type} message={checkoutNotice.message} />
 
@@ -571,8 +542,10 @@ export default function UserDashboardScreen() {
                       ? handleBarcodeScanned
                       : undefined
                   }
-                  onMountError={(e) =>
-                    setCameraError(e?.message || 'Camera preview failed to start.')
+                  onMountError={() =>
+                    setCameraError(
+                      'Camera could not start. Please close and reopen the scanner, or type the barcode below.'
+                    )
                   }
                 />
                 {scannerActive ? (
@@ -1213,68 +1186,27 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
   },
   scrollContent: {
-    padding: 16,
-    paddingBottom: 28,
+    flexGrow: 1,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 18,
   },
   heroCard: {
     backgroundColor: COLORS.primary,
-    borderRadius: 20,
-    padding: 16,
-    marginBottom: 14,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginBottom: 10,
     shadowColor: COLORS.primaryDark,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.18,
-    shadowRadius: 12,
-    elevation: 4,
-  },
-  heroTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  heroTextWrap: {
-    flex: 1,
-    marginRight: 12,
-  },
-  greeting: {
-    fontSize: 12,
-    color: COLORS.primaryLight,
-    fontWeight: '500',
-  },
-  shopTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: COLORS.white,
-    marginTop: 1,
-  },
-  ownerMeta: {
-    fontSize: 12.5,
-    color: COLORS.primaryLight,
-    marginTop: 3,
-  },
-  avatarButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.35)',
-  },
-  avatarText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.white,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    elevation: 3,
   },
   printerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.16)',
     gap: 8,
   },
   printerStatusLeft: {
@@ -1283,27 +1215,27 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   printerDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: 7,
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    marginRight: 8,
   },
   printerText: {
-    fontSize: 12,
-    color: COLORS.primaryLight,
-    fontWeight: '600',
+    fontSize: 13,
+    color: COLORS.white,
+    fontWeight: '700',
   },
   printerActionPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: 999,
   },
   printerActionText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
     color: COLORS.white,
   },
@@ -1312,10 +1244,10 @@ const styles = StyleSheet.create({
   scannerCard: {
     backgroundColor: COLORS.surface,
     borderRadius: 18,
-    padding: 14,
+    padding: 12,
     borderWidth: 1,
     borderColor: COLORS.border,
-    marginBottom: 14,
+    marginBottom: 10,
   },
   scannerHeader: {
     flexDirection: 'row',
@@ -1363,7 +1295,7 @@ const styles = StyleSheet.create({
   },
   cameraBox: {
     width: '100%',
-    height: 156,
+    height: 142,
     borderRadius: 14,
     overflow: 'hidden',
     backgroundColor: COLORS.primarySoft,
@@ -1551,12 +1483,14 @@ const styles = StyleSheet.create({
 
   /* Cart Table Card */
   cartCard: {
+    flex: 1,
+    minHeight: 290,
     backgroundColor: COLORS.surface,
     borderRadius: 18,
     padding: 14,
     borderWidth: 1,
     borderColor: COLORS.border,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   cartHeader: {
     flexDirection: 'row',
@@ -1633,7 +1567,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 8,
-    paddingVertical: 10,
+    paddingVertical: 8,
   },
   tableRowBorder: {
     borderTopWidth: 1,
@@ -1683,9 +1617,10 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   emptyCart: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 26,
+    paddingVertical: 32,
     paddingHorizontal: 16,
     gap: 4,
   },
