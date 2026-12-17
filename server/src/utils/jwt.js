@@ -4,7 +4,11 @@ import ApiError from './ApiError.js';
 
 const getJwtSecret = () => {
   if (!env.jwtSecret) {
-    throw new ApiError(500, 'JWT_SECRET is not configured on the server');
+    console.error('[Config] JWT_SECRET is not configured on the server.');
+    throw new ApiError(
+      500,
+      'Sign-in service is temporarily unavailable. Please try again later.'
+    );
   }
   return env.jwtSecret;
 };

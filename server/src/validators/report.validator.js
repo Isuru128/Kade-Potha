@@ -7,13 +7,13 @@ export const validateReportQuery = (req, _res, next) => {
   const errors = [];
 
   if (period !== undefined && !ALLOWED_PERIODS.includes(String(period).toLowerCase())) {
-    errors.push(`Period must be one of: ${ALLOWED_PERIODS.join(', ')}`);
+    errors.push('Please select a valid report period.');
   }
 
   if (limit !== undefined) {
     const parsedLimit = Number(limit);
     if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 50) {
-      errors.push('Limit must be an integer between 1 and 50');
+      errors.push('Please choose a valid number of items to display.');
     }
   }
 

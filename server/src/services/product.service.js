@@ -132,7 +132,7 @@ export const getProductById = async (ownerId, productId) => {
   });
 
   if (!product) {
-    throw new ApiError(404, 'Product not found');
+    throw new ApiError(404, 'This product was not found in your inventory.');
   }
 
   return product;
@@ -141,7 +141,7 @@ export const getProductById = async (ownerId, productId) => {
 export const getProductByBarcode = async (ownerId, barcode) => {
   const normalizedKey = String(barcode || '').trim();
   if (!normalizedKey) {
-    throw new ApiError(400, 'Barcode is required');
+    throw new ApiError(400, 'Please scan or enter a barcode.');
   }
 
   const product = await Product.findOne({
@@ -154,7 +154,7 @@ export const getProductByBarcode = async (ownerId, barcode) => {
   });
 
   if (!product) {
-    throw new ApiError(404, `No product found with barcode ${normalizedKey}`);
+    throw new ApiError(404, `No product found in your inventory for barcode "${normalizedKey}".`);
   }
 
   return product;
@@ -242,7 +242,7 @@ export const updateProduct = async (ownerId, productId, payload) => {
   });
 
   if (!product) {
-    throw new ApiError(404, 'Product not found');
+    throw new ApiError(404, 'This product was not found in your inventory.');
   }
 
   const oldCost = product.costPrice;
@@ -359,7 +359,7 @@ export const adjustProductStock = async (
   });
 
   if (!product) {
-    throw new ApiError(404, 'Product not found');
+    throw new ApiError(404, 'This product was not found in your inventory.');
   }
 
   const nextStock =
@@ -368,7 +368,7 @@ export const adjustProductStock = async (
       : Number(product.stock) + Number(adjustment);
 
   if (nextStock < 0) {
-    throw new ApiError(400, 'Stock quantity cannot drop below 0');
+    throw new ApiError(400, 'Stock quantity cannot be less than 0.');
   }
 
   const rounded = Number(nextStock.toFixed(3));
@@ -385,7 +385,7 @@ export const deleteProduct = async (ownerId, productId) => {
   });
 
   if (!product) {
-    throw new ApiError(404, 'Product not found');
+    throw new ApiError(404, 'This product was not found in your inventory.');
   }
 
   return product;
