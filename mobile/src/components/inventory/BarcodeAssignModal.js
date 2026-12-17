@@ -36,7 +36,7 @@ const BarcodeAssignModal = ({ visible, product, onAssigned, onClose }) => {
     if (!product?._id) return;
     const trimmed = newBarcode.trim();
     if (!trimmed) {
-      setError('Enter or scan a barcode first.');
+      setError('Please scan or type a barcode first.');
       return;
     }
 
@@ -54,7 +54,7 @@ const BarcodeAssignModal = ({ visible, product, onAssigned, onClose }) => {
       if (err.status === 409 && !force) {
         setNeedsConfirmReassign(true);
       }
-      setError(err.message || 'Could not assign barcode.');
+      setError(err.message || 'Could not assign the barcode. Please try again.');
     } finally {
       setSaving(false);
     }
