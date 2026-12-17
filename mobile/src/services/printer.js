@@ -83,6 +83,37 @@ export const savePrinter = async (printer) => {
   }
 };
 
+export const isRawBtInstalled = async () => {
+  if (Platform.OS !== 'android') return false;
+  try {
+    return await Linking.canOpenURL('rawbt:base64,');
+  } catch {
+    return false;
+  }
+};
+
+export const verifySavedPrinter = async (saved) => {
+  if (!saved?.address) return null;
+
+  if (saved.mode === 'rawbt') {
+    const installed = await isRawBtInstalled();
+    if (!installed) {
+      await savePrinter(null);
+      return null;
+    }
+    return saved;
+  }
+
+  if (saved.mode === 'bluetooth_classic') {
+    if (!isNativeBluetoothSupported()) {
+      return null;
+    }
+    return saved;
+  }
+
+  return null;
+};
+
 export const listPairedPrinters = async () => {
   const bt = getBluetoothClassic();
   if (!bt) {
@@ -94,12 +125,12 @@ export const listPairedPrinters = async () => {
 
   const granted = await requestBluetoothPermissions();
   if (!granted) {
-    throw new Error('Bluetooth permission was denied.');
+    throw new Error('Please allow Bluetooth permission in your phone settings to find your printer.');
   }
 
   const enabled = await bt.isBluetoothEnabled();
   if (!enabled) {
-    throw new Error('Bluetooth is turned off. Please enable Bluetooth in phone settings.');
+    throw new Error('Bluetooth is turned off. Please turn on Bluetooth on your phone and try again.');
   }
 
   const bonded = await bt.getBondedDevices();
@@ -117,11 +148,20 @@ export const listPairedPrinters = async () => {
 
 export const connectBluetoothPrinter = async (printer) => {
   if (!printer?.address) {
-    throw new Error('Invalid printer selected.');
+    throw new Error('Please select a Bluetooth printer from the list.');
   }
 
-  // RawBT bridge mode (works in Expo Go on Android when RawBT app is installed)
+  // RawBT bridge mode (works on Android when RawBT app is installed)
   if (printer.mode === 'rawbt') {
+    if (Platform.OS !== 'android') {
+      throw new Error('RawBT receipt printing is only available on Android phones.');
+    }
+    const installed = await isRawBtInstalled();
+    if (!installed) {
+      throw new Error(
+        'Please install the free RawBT app from the Play Store first, then pair your 58mm printer in Bluetooth settings.'
+      );
+    }
     await savePrinter(printer);
     return printer;
   }
@@ -129,19 +169,38 @@ export const connectBluetoothPrinter = async (printer) => {
   const bt = getBluetoothClassic();
   if (!bt) {
     throw new Error(
-      'Direct Bluetooth Classic requires an Expo Development Build. You can use the RawBT 58mm Bridge in Expo Go.'
+      'Direct Bluetooth printing is not available on this phone setup. Please connect using the RawBT 58mm option instead.'
     );
   }
 
   const granted = await requestBluetoothPermissions();
   if (!granted) {
-    throw new Error('Bluetooth permission was denied.');
+    throw new Error('Please allow Bluetooth permission in your phone settings to connect your printer.');
   }
 
-  const device = await bt.connectToDevice(printer.address, {
-    delimiter: '',
-    charset: 'ascii',
-  });
+  const enabled = await bt.isBluetoothEnabled();
+  if (!enabled) {
+    throw new Error('Bluetooth is turned off. Please turn on Bluetooth on your phone and try again.');
+  }
+
+  let device;
+  try {
+    device = await bt.connectToDevice(printer.address, {
+      delimiter: '',
+      charset: 'ascii',
+    });
+  } catch {
+    throw new Error(
+      'Could not connect to the Bluetooth printer. Make sure it is turned on, paired, and nearby.'
+    );
+  }
+
+  const connected = device ? await device.isConnected().catch(() => false) : false;
+  if (!connected) {
+    throw new Error(
+      'Could not connect to the Bluetooth printer. Make sure it is turned on, paired, and nearby.'
+    );
+  }
 
   activeNativeDevice = device;
   const saved = {
@@ -174,43 +233,60 @@ const sendEscPosPayload = async (escPosString, savedPrinter) => {
     return { printed: false, reason: 'not_connected' };
   }
 
-  // Mode 1: RawBT Android Bluetooth print bridge (works inside Expo Go too!)
+  // Mode 1: RawBT Android Bluetooth print bridge
   if (savedPrinter.mode === 'rawbt') {
     if (Platform.OS !== 'android') {
-      throw new Error('RawBT bridge is supported on Android devices only.');
+      throw new Error('RawBT receipt printing is only available on Android phones.');
     }
     const base64Payload = asciiToBase64(escPosString);
     const url = `rawbt:base64,${base64Payload}`;
     const canOpen = await Linking.canOpenURL(url);
     if (!canOpen) {
       throw new Error(
-        'RawBT app is not installed on this Android phone. Install RawBT or build an Expo Dev Build for direct Bluetooth.'
+        'Please install the free RawBT app from the Play Store to print 58mm bills on this phone.'
       );
     }
     await Linking.openURL(url);
     return { printed: true, mode: 'rawbt' };
   }
 
-  // Mode 2: Direct native Bluetooth Classic SPP (Expo Dev Build / APK)
+  // Mode 2: Direct native Bluetooth Classic SPP
   const bt = getBluetoothClassic();
   if (!bt) {
     throw new Error(
-      'Direct Bluetooth Classic is unavailable in Expo Go. Switch to RawBT 58mm Bridge or use an Expo Dev Build.'
+      'Direct Bluetooth printing is not available right now. Please reconnect using the RawBT 58mm option in Profile.'
     );
+  }
+
+  const enabled = await bt.isBluetoothEnabled().catch(() => true);
+  if (!enabled) {
+    throw new Error('Bluetooth is turned off. Please turn on Bluetooth on your phone and try again.');
   }
 
   let device = activeNativeDevice;
   const connected = device ? await device.isConnected().catch(() => false) : false;
 
   if (!connected) {
-    device = await bt.connectToDevice(savedPrinter.address, {
-      delimiter: '',
-      charset: 'ascii',
-    });
-    activeNativeDevice = device;
+    try {
+      device = await bt.connectToDevice(savedPrinter.address, {
+        delimiter: '',
+        charset: 'ascii',
+      });
+      activeNativeDevice = device;
+    } catch {
+      throw new Error(
+        'Could not reach your Bluetooth printer. Please check that it is turned on and nearby.'
+      );
+    }
   }
 
-  await device.write(escPosString, 'ascii');
+  try {
+    await device.write(escPosString, 'ascii');
+  } catch {
+    throw new Error(
+      'Could not print the receipt. Please check that the printer is turned on, has paper, and is nearby.'
+    );
+  }
   return { printed: true, mode: 'bluetooth_classic' };
 };
 

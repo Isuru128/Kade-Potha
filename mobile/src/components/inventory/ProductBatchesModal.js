@@ -41,7 +41,9 @@ const ProductBatchesModal = ({ visible, product, onClose }) => {
           setBatches(res?.data?.batches || []);
         }
       } catch (err) {
-        if (active) setError(err.message || 'Could not load batches.');
+        if (active) {
+          setError(err.message || 'Could not load stock batches. Please try again.');
+        }
       } finally {
         if (active) setLoading(false);
       }

@@ -131,8 +131,10 @@ const BarcodeScannerModal = ({ visible, onScanned, onClose }) => {
                   enableTorch={facing === 'back' && torchOn}
                   barcodeScannerSettings={{ barcodeTypes: BARCODE_TYPES }}
                   onBarcodeScanned={handleBarcodeScanned}
-                  onMountError={(e) =>
-                    setCameraError(e?.message || 'Camera preview failed to start.')
+                  onMountError={() =>
+                    setCameraError(
+                      'Camera could not start. Please close and try again, or type the barcode manually.'
+                    )
                   }
                 />
                 <View style={styles.overlay} pointerEvents="none">

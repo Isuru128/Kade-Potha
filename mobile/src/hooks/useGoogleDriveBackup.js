@@ -41,26 +41,30 @@ export const useGoogleDriveBackup = ({ onSuccess, onError } = {}) => {
 
       if (response.type === 'error') {
         setLoading(false);
-        onError?.(response.error?.message || 'Google Drive permission request failed.');
+        onError?.('Google Drive permission was not completed. Please try again.');
         return;
       }
 
       if (response.type === 'success') {
         const accessToken =
           response.authentication?.accessToken || response.params?.access_token;
+        const code = response.params?.code;
 
-        if (!accessToken) {
+        if (!accessToken && !code) {
           setLoading(false);
-          onError?.('Google did not return a Drive access token.');
+          onError?.('Could not connect Google Drive backup. Please try again.');
           return;
         }
 
         try {
           setLoading(true);
-          const result = await connectGoogleDrive({ accessToken });
+          const result = await connectGoogleDrive({
+            ...(accessToken ? { accessToken } : {}),
+            ...(code ? { code, redirectUri: request?.redirectUri } : {}),
+          });
           onSuccess?.(result);
         } catch (err) {
-          onError?.(err.message || 'Could not connect Google Drive backup.');
+          onError?.(err.message || 'Could not connect Google Drive backup. Please try again.');
         } finally {
           setLoading(false);
         }
@@ -68,27 +72,27 @@ export const useGoogleDriveBackup = ({ onSuccess, onError } = {}) => {
     };
 
     handleResponse();
-  }, [response, connectGoogleDrive, onSuccess, onError]);
+  }, [response, request?.redirectUri, connectGoogleDrive, onSuccess, onError]);
 
   const requestDrivePermission = useCallback(async () => {
     if (!isGoogleDriveConfigured) {
       onError?.(
-        'Google OAuth Client IDs are not configured yet. Add EXPO_PUBLIC_GOOGLE_*_CLIENT_ID keys in mobile/.env.'
+        'Google Drive backup is not available right now. Please try again later.'
       );
       return;
     }
 
     if (!request) {
-      onError?.('Google Drive permission flow is still initializing. Please try again.');
+      onError?.('Google Drive backup is getting ready. Please tap again in a moment.');
       return;
     }
 
     try {
       setLoading(true);
       await promptAsync();
-    } catch (err) {
+    } catch {
       setLoading(false);
-      onError?.(err.message || 'Could not open Google Drive consent screen.');
+      onError?.('Could not open Google Drive sign-in. Please check your internet and try again.');
     }
   }, [promptAsync, request, onError]);
 

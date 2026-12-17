@@ -35,7 +35,7 @@ export const useGoogleSignIn = ({ onSuccess, onError } = {}) => {
 
       if (response.type === 'error') {
         setLoading(false);
-        onError?.(response.error?.message || 'Google Sign-In failed.');
+        onError?.('Google Sign-In could not be completed. Please try again.');
         return;
       }
 
@@ -46,7 +46,7 @@ export const useGoogleSignIn = ({ onSuccess, onError } = {}) => {
 
         if (!idToken && !accessToken) {
           setLoading(false);
-          onError?.('Google did not return an authentication token.');
+          onError?.('Could not complete Google Sign-In. Please try again.');
           return;
         }
 
@@ -55,7 +55,7 @@ export const useGoogleSignIn = ({ onSuccess, onError } = {}) => {
           const result = await googleSignIn({ idToken, accessToken });
           onSuccess?.(result);
         } catch (err) {
-          onError?.(err.message || 'Google authentication failed.');
+          onError?.(err.message || 'Could not sign in with Google. Please try again.');
         } finally {
           setLoading(false);
         }
@@ -68,22 +68,22 @@ export const useGoogleSignIn = ({ onSuccess, onError } = {}) => {
   const signInWithGoogle = useCallback(async () => {
     if (!isGoogleAuthConfigured) {
       onError?.(
-        'Google Sign-In is not configured yet. Add EXPO_PUBLIC_GOOGLE_*_CLIENT_ID keys in mobile/.env.'
+        'Google Sign-In is not available right now. Please sign in with your email or phone number.'
       );
       return;
     }
 
     if (!request) {
-      onError?.('Google Sign-In is still initializing. Please try again.');
+      onError?.('Google Sign-In is getting ready. Please tap again in a moment.');
       return;
     }
 
     try {
       setLoading(true);
       await promptAsync();
-    } catch (err) {
+    } catch {
       setLoading(false);
-      onError?.(err.message || 'Could not open Google Sign-In.');
+      onError?.('Could not open Google Sign-In. Please check your internet and try again.');
     }
   }, [promptAsync, request, onError]);
 

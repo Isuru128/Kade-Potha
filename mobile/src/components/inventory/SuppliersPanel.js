@@ -94,7 +94,7 @@ const SuppliersPanel = ({ suppliers = [], onChanged }) => {
       setFeedback({ type: 'success', message: t('inventoryErp.supplierSavedMsg') });
       await onChanged?.();
     } catch (err) {
-      setFormError(err.message || 'Could not save supplier.');
+      setFormError(err.message || 'Could not save the supplier. Please check the details and try again.');
     } finally {
       setSaving(false);
     }
