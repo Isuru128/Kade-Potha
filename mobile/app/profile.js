@@ -83,6 +83,7 @@ export default function ProfileScreen() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [driveBusy, setDriveBusy] = useState(false);
+  const [driveNeedsReconnect, setDriveNeedsReconnect] = useState(false);
   const [driveFeedback, setDriveFeedback] = useState({ type: '', message: '' });
 
   const [btFeedback, setBtFeedback] = useState({ type: '', message: '' });
@@ -92,6 +93,7 @@ export default function ProfileScreen() {
   const appVersion = Constants.expoConfig?.version || '1.0.0';
 
   const handleDriveConnected = useCallback(() => {
+    setDriveNeedsReconnect(false);
     setDriveFeedback({
       type: 'success',
       message: t('profile.driveConnectedMsg'),
@@ -116,11 +118,22 @@ export default function ProfileScreen() {
     try {
       setDriveBusy(true);
       const res = await backupToGoogleDrive();
+      setDriveNeedsReconnect(false);
+      const summary = res?.summary;
       setDriveFeedback({
         type: 'success',
-        message: t('profile.driveBackupSuccess', { fileName: res.fileName }),
+        message: summary
+          ? t('profile.driveBackupSuccessDetail', {
+              products: summary.products ?? 0,
+              bills: summary.bills ?? 0,
+              suppliers: summary.suppliers ?? 0,
+            })
+          : t('profile.driveBackupSuccess', { fileName: res.fileName }),
       });
     } catch (err) {
+      if (err.status === 401) {
+        setDriveNeedsReconnect(true);
+      }
       setDriveFeedback({
         type: 'error',
         message: err.message || t('profile.driveBackupFailed'),
@@ -135,6 +148,7 @@ export default function ProfileScreen() {
     try {
       setDriveBusy(true);
       await disconnectGoogleDrive();
+      setDriveNeedsReconnect(false);
       setDriveFeedback({
         type: 'info',
         message: t('profile.driveDisconnectedMsg'),
@@ -152,19 +166,19 @@ export default function ProfileScreen() {
   const handleBluetoothConnectAction = async () => {
     setBtFeedback({ type: '', message: '' });
     try {
-      const granted = await requestBluetoothPermissions();
-      if (!granted) {
-        setBtFeedback({
-          type: 'error',
-          message: t('profile.bluetoothPermissionDenied'),
-        });
-        return;
-      }
-
       if (nativeBluetoothSupported) {
+        const granted = await requestBluetoothPermissions();
+        if (!granted) {
+          setBtFeedback({
+            type: 'error',
+            message: t('profile.bluetoothPermissionDenied'),
+          });
+          return;
+        }
         await refreshDevices();
         setBtScannedOnce(true);
       } else {
+        await requestBluetoothPermissions().catch(() => false);
         const saved = await connectRawBtBridge();
         setBtFeedback({
           type: 'success',
@@ -579,18 +593,32 @@ export default function ProfileScreen() {
 
             {driveConnected ? (
               <View style={styles.driveButtonRow}>
-                <AppButton
-                  title={t('profile.backupNowBtn')}
-                  onPress={handleBackupNow}
-                  loading={driveBusy}
-                  icon="cloud-upload-outline"
-                  style={styles.driveHalfButton}
-                />
+                {driveNeedsReconnect ? (
+                  <AppButton
+                    title={t('profile.reconnectDriveBtn')}
+                    onPress={() => {
+                      setDriveFeedback({ type: '', message: '' });
+                      requestDrivePermission();
+                    }}
+                    loading={driveConnecting}
+                    disabled={driveConnectDisabled}
+                    icon="refresh-outline"
+                    style={styles.driveHalfButton}
+                  />
+                ) : (
+                  <AppButton
+                    title={t('profile.backupNowBtn')}
+                    onPress={handleBackupNow}
+                    loading={driveBusy}
+                    icon="cloud-upload-outline"
+                    style={styles.driveHalfButton}
+                  />
+                )}
                 <AppButton
                   title={t('profile.disconnectBtn')}
                   onPress={handleDisconnectDrive}
                   variant="outline"
-                  disabled={driveBusy}
+                  disabled={driveBusy || driveConnecting}
                   icon="unlink-outline"
                   style={styles.driveHalfButton}
                 />
