@@ -169,7 +169,10 @@ const GrnPanel = ({
       });
       await Promise.all([loadHistory(), onStockChanged?.()]);
     } catch (err) {
-      setFeedback({ type: 'error', message: err.message || 'Could not save GRN.' });
+      setFeedback({
+        type: 'error',
+        message: err.message || 'Could not save the GRN. Please check your entries and try again.',
+      });
     } finally {
       setSaving(false);
     }
