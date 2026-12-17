@@ -41,7 +41,7 @@ export const listSuppliers = async (ownerId, { search, activeOnly } = {}) => {
 export const createSupplier = async (ownerId, payload = {}) => {
   const name = String(payload.name || '').trim();
   if (!name) {
-    throw new ApiError(400, 'Supplier name is required');
+    throw new ApiError(400, 'Please enter the supplier name.');
   }
 
   const supplierCode = payload.supplierCode
@@ -50,7 +50,7 @@ export const createSupplier = async (ownerId, payload = {}) => {
 
   const duplicate = await Supplier.findOne({ owner: ownerId, supplierCode });
   if (duplicate) {
-    throw new ApiError(409, `Supplier code "${supplierCode}" already exists`);
+    throw new ApiError(409, `Supplier code "${supplierCode}" is already used by another supplier.`);
   }
 
   const supplier = await Supplier.create({
@@ -73,13 +73,13 @@ export const createSupplier = async (ownerId, payload = {}) => {
 export const updateSupplier = async (ownerId, supplierId, payload = {}) => {
   const supplier = await Supplier.findOne({ _id: supplierId, owner: ownerId });
   if (!supplier) {
-    throw new ApiError(404, 'Supplier not found');
+    throw new ApiError(404, 'This supplier could not be found.');
   }
 
   if (payload.supplierCode !== undefined) {
     const nextCode = String(payload.supplierCode || '').trim().toUpperCase();
     if (!nextCode) {
-      throw new ApiError(400, 'Supplier code cannot be empty');
+      throw new ApiError(400, 'Please enter a supplier code.');
     }
     if (nextCode !== supplier.supplierCode) {
       const dup = await Supplier.findOne({
@@ -88,7 +88,7 @@ export const updateSupplier = async (ownerId, supplierId, payload = {}) => {
         _id: { $ne: supplier._id },
       });
       if (dup) {
-        throw new ApiError(409, `Supplier code "${nextCode}" already exists`);
+        throw new ApiError(409, `Supplier code "${nextCode}" is already used by another supplier.`);
       }
       supplier.supplierCode = nextCode;
     }
@@ -96,7 +96,7 @@ export const updateSupplier = async (ownerId, supplierId, payload = {}) => {
 
   if (payload.name !== undefined) {
     const nextName = String(payload.name || '').trim();
-    if (!nextName) throw new ApiError(400, 'Supplier name cannot be empty');
+    if (!nextName) throw new ApiError(400, 'Please enter the supplier name.');
     supplier.name = nextName;
   }
   if (payload.address !== undefined) supplier.address = String(payload.address || '').trim();
@@ -130,7 +130,7 @@ export const deleteSupplier = async (ownerId, supplierId) => {
     owner: ownerId,
   });
   if (!deleted) {
-    throw new ApiError(404, 'Supplier not found');
+    throw new ApiError(404, 'This supplier could not be found.');
   }
   return deleted;
 };
