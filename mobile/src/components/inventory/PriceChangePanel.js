@@ -87,7 +87,10 @@ const PriceChangePanel = ({ products = [], onPriceChanged }) => {
       });
       await Promise.all([loadChanges(), onPriceChanged?.()]);
     } catch (err) {
-      setFeedback({ type: 'error', message: err.message || 'Price update failed.' });
+      setFeedback({
+        type: 'error',
+        message: err.message || 'Could not update the price. Please try again.',
+      });
     } finally {
       setSaving(false);
     }
