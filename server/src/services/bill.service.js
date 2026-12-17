@@ -271,7 +271,7 @@ export const listBills = async (
 export const getBillById = async (ownerId, billId) => {
   const bill = await Bill.findOne({ _id: billId, owner: ownerId });
   if (!bill) {
-    throw new ApiError(404, 'Bill not found');
+    throw new ApiError(404, 'This bill could not be found.');
   }
   return bill;
 };
@@ -300,11 +300,11 @@ const restoreBillStock = async (ownerId, bill) => {
 export const voidBill = async (ownerId, billId) => {
   const bill = await Bill.findOne({ _id: billId, owner: ownerId });
   if (!bill) {
-    throw new ApiError(404, 'Bill not found');
+    throw new ApiError(404, 'This bill could not be found.');
   }
 
   if (bill.status === 'voided') {
-    throw new ApiError(400, 'This bill has already been voided');
+    throw new ApiError(400, 'This bill has already been cancelled.');
   }
 
   bill.status = 'voided';
@@ -319,7 +319,7 @@ export const voidBill = async (ownerId, billId) => {
 export const deleteBill = async (ownerId, billId) => {
   const bill = await Bill.findOne({ _id: billId, owner: ownerId });
   if (!bill) {
-    throw new ApiError(404, 'Bill not found');
+    throw new ApiError(404, 'This bill could not be found.');
   }
 
   if (bill.status !== 'voided') {
