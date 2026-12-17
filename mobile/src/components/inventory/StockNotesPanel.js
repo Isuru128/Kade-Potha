@@ -167,7 +167,10 @@ const StockNotesPanel = ({
       });
       await Promise.all([loadHistory(), onStockChanged?.()]);
     } catch (err) {
-      setFeedback({ type: 'error', message: err.message || 'Operation failed.' });
+      setFeedback({
+        type: 'error',
+        message: err.message || 'Could not save the stock record. Please try again.',
+      });
     } finally {
       setSaving(false);
     }
