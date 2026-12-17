@@ -30,6 +30,12 @@
     "android": {
       "package": "com.kadepotha.app",
       "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.BLUETOOTH_SCAN"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#1858D0",
         "foregroundImage": "./assets/android-icon-foreground.png",
