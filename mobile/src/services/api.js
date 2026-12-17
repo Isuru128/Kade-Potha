@@ -81,9 +81,9 @@ api.interceptors.response.use(
     const message =
       error.response?.data?.message ||
       (error.code === 'ECONNABORTED'
-        ? 'Request timed out. Please check your connection.'
-        : error.message === 'Network Error'
-        ? `Cannot reach server at ${API_BASE_URL}. Ensure the backend is running.`
+        ? 'The connection took too long. Please check your internet and try again.'
+        : error.message === 'Network Error' || !error.response
+        ? 'Cannot connect to Kade Potha right now. Please check your internet connection and try again.'
         : 'Something went wrong. Please try again.');
 
     const normalizedError = new Error(message);
