@@ -65,7 +65,7 @@ const BillDetailModal = ({ visible, bill, onVoid, onClose }) => {
     } catch (err) {
       setFeedback({
         type: 'error',
-        message: err.message || 'Could not print receipt.',
+        message: err.message || 'Could not print the receipt. Please check your printer and try again.',
       });
     }
   };
@@ -77,7 +77,10 @@ const BillDetailModal = ({ visible, bill, onVoid, onClose }) => {
       await onVoid?.(bill);
       setConfirmVoid(false);
     } catch (err) {
-      setFeedback({ type: 'error', message: err.message || 'Could not void bill.' });
+      setFeedback({
+        type: 'error',
+        message: err.message || 'Could not cancel this bill. Please try again.',
+      });
     } finally {
       setVoiding(false);
     }
