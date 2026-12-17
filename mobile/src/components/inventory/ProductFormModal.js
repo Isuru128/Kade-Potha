@@ -233,7 +233,7 @@ const ProductFormModal = ({
       await onSave(payload, product?._id);
       onClose?.();
     } catch (err) {
-      setError(err.message || 'Could not save product.');
+      setError(err.message || 'Could not save the product. Please check the details and try again.');
     } finally {
       setSaving(false);
     }
