@@ -14,6 +14,7 @@ import {
   listPairedPrinters,
   printBill58mm,
   printTestPage58mm,
+  verifySavedPrinter,
 } from '../services/printer';
 
 const PrinterContext = createContext(null);
@@ -31,8 +32,9 @@ export const PrinterProvider = ({ children }) => {
     let active = true;
     (async () => {
       const saved = await getSavedPrinter();
-      if (active && saved) {
-        setConnectedPrinter(saved);
+      const verified = await verifySavedPrinter(saved);
+      if (active && verified) {
+        setConnectedPrinter(verified);
       }
     })();
     return () => {
