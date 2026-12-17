@@ -26,9 +26,9 @@ export const registerUser = async ({ name, email, phone, password }) => {
   const existingUser = await User.findOne({ $or: existingConditions });
   if (existingUser) {
     if (normalizedEmail && existingUser.email === normalizedEmail) {
-      throw new ApiError(409, 'An account with this email already exists');
+      throw new ApiError(409, 'This email is already registered. Please sign in instead.');
     }
-    throw new ApiError(409, 'An account with this phone number already exists');
+    throw new ApiError(409, 'This phone number is already registered. Please sign in instead.');
   }
 
   const user = await User.create({
@@ -52,11 +52,11 @@ export const loginUser = async ({ identifier, email, phone, password }) => {
 
   const user = await User.findOne(query).select('+password');
   if (!user) {
-    throw new ApiError(401, 'Invalid credentials');
+    throw new ApiError(401, 'Incorrect email/phone number or password. Please check and try again.');
   }
 
   if (!user.isActive) {
-    throw new ApiError(403, 'Account is deactivated');
+    throw new ApiError(403, 'Your shop account has been deactivated. Please contact support.');
   }
 
   if (!user.password) {
@@ -65,7 +65,7 @@ export const loginUser = async ({ identifier, email, phone, password }) => {
 
   const isMatch = await user.comparePassword(password);
   if (!isMatch) {
-    throw new ApiError(401, 'Invalid credentials');
+    throw new ApiError(401, 'Incorrect email/phone number or password. Please check and try again.');
   }
 
   return buildAuthResponse(user);
@@ -91,7 +91,7 @@ export const authenticateWithGoogle = async ({ idToken, accessToken }) => {
     });
   } else {
     if (!user.isActive) {
-      throw new ApiError(403, 'Account is deactivated');
+      throw new ApiError(403, 'Your shop account has been deactivated. Please contact support.');
     }
 
     let shouldSave = false;
@@ -121,16 +121,20 @@ export const authenticateWithGoogle = async ({ idToken, accessToken }) => {
 export const getUserProfile = async (userId) => {
   const user = await User.findById(userId);
   if (!user) {
-    throw new ApiError(404, 'User not found');
+    throw new ApiError(404, 'Your shop account could not be found. Please sign in again.');
   }
   return user;
 };
 
 export const updateUserProfile = async (userId, updates) => {
-  const user = await User.findById(userId);
+  const user = await User.findById(userId).select(
+    '+googleDrive.accessToken +googleDrive.refreshToken'
+  );
   if (!user) {
-    throw new ApiError(404, 'User not found');
+    throw new ApiError(404, 'Your shop account could not be found. Please sign in again.');
   }
+
+  const previousEmail = (user.email || '').toLowerCase();
 
   const allowedFields = ['name', 'email', 'phone', 'shopName', 'shopAddress'];
   for (const field of allowedFields) {
@@ -145,7 +149,27 @@ export const updateUserProfile = async (userId, updates) => {
   }
 
   if (!user.email && !user.phone) {
-    throw new ApiError(400, 'Account must have at least an email or a phone number');
+    throw new ApiError(400, 'Please keep at least an email address or a phone number on your shop account.');
+  }
+
+  const nextEmail = (user.email || '').toLowerCase();
+  if (
+    previousEmail !== nextEmail &&
+    user.googleDrive?.connected &&
+    user.googleDrive.email &&
+    user.googleDrive.email.toLowerCase() !== nextEmail
+  ) {
+    user.googleDrive = {
+      connected: false,
+      email: '',
+      folderId: '',
+      accessToken: '',
+      refreshToken: '',
+      tokenExpiry: null,
+      connectedAt: null,
+      lastBackupAt: user.googleDrive?.lastBackupAt || null,
+      promptDismissed: Boolean(user.googleDrive?.promptDismissed),
+    };
   }
 
   await user.save();
@@ -155,16 +179,16 @@ export const updateUserProfile = async (userId, updates) => {
 export const changeUserPassword = async (userId, { currentPassword, newPassword }) => {
   const user = await User.findById(userId).select('+password');
   if (!user) {
-    throw new ApiError(404, 'User not found');
+    throw new ApiError(404, 'Your shop account could not be found. Please sign in again.');
   }
 
   if (user.password) {
     if (!currentPassword) {
-      throw new ApiError(400, 'Current password is required');
+      throw new ApiError(400, 'Please enter your current password.');
     }
     const isMatch = await user.comparePassword(currentPassword);
     if (!isMatch) {
-      throw new ApiError(401, 'Current password is incorrect');
+      throw new ApiError(401, 'Your current password is incorrect. Please try again.');
     }
   }
 
